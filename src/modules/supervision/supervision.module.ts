@@ -7,6 +7,7 @@ import { SupervisionRepository } from './supervision.repository';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Supervision, SupervisionSchema } from './supervision.model';
 import { DriverScopeService } from './driver-scope.service';
+import { OrganizationDriversController } from './organization-drivers.controller';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { DriverScopeService } from './driver-scope.service';
     UsersModule,
     OrganizationsModule,
   ],
-  controllers: [SupervisionController],
+  controllers: [SupervisionController, OrganizationDriversController],
   providers: [SupervisionService, SupervisionRepository, DriverScopeService],
   exports: [DriverScopeService],
 })

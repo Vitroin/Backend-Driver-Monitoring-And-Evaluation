@@ -1,10 +1,17 @@
 import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { UsersService } from '@modules/users/users.service';
 import { SupervisionRepository } from './supervision.repository';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { mongo } from 'mongoose';
-import { EMPLOYEE_ROLES } from '@modules/organizations/organizations.enum';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { mongo, Types } from 'mongoose';
+import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
+import type { RegisterDriverDto } from './register-driver.dto';
 
 @Injectable()
 export class SupervisionService {
@@ -29,6 +36,12 @@ export class SupervisionService {
     );
     if (!supervisor) throw new NotFoundException('Supervisor not found in this organization');
 
+    if (organization.organizationType === OrganizationTypes.DRIVING_SCHOOL) {
+      await this.supervisionsRepository.replaceInstructor(organization._id, driver._id, supervisor._id);
+      return { message: 'Instructor assigned successfully' };
+    }
+    // fleets: several managers are allowed, so keep the existing create + 11000 → 409 path
+
     try {
       await this.supervisionsRepository.create({
         organization: organization._id,
@@ -42,5 +55,65 @@ export class SupervisionService {
       throw error;
     }
     return { message: 'Driver assigned successfully' };
+  }
+
+  /**
+   * Registers a driver (a trainee in a driving school) and emails them a setup link.
+   * The instructor is checked first, so a bad instructorId doesn't leave a driver behind.
+   */
+  async registerDriver(organizationId: Types.ObjectId, dto: RegisterDriverDto) {
+    const organization = await this.organizationsService.findById(organizationId.toString());
+    if (!organization) throw new NotFoundException('Organization not found');
+    if (organization.organizationType === OrganizationTypes.INSURANCE_COMPANY) {
+      throw new ForbiddenException('Insurance companies have no driver registry');
+    }
+
+    // 1. Check the instructor, if one was given
+    let instructor = null;
+    if (dto.instructorId) {
+      if (organization.organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
+        throw new UnprocessableEntityException('An instructor can only be set in a driving school');
+      }
+      instructor = await this.usersService.findOne(
+        dto.instructorId,
+        organizationId.toString(),
+        EMPLOYEE_ROLES[organization.organizationType],
+      );
+      if (!instructor) throw new UnprocessableEntityException('Instructor not found in this organization');
+    }
+
+    // 2. Create the driver and send the setup email (409 if the email is taken)
+    const driver = await this.organizationsService.inviteDriver(organization._id, dto.name, dto.email);
+
+    // 3. Assign the instructor
+    if (instructor) {
+      await this.supervisionsRepository.replaceInstructor(organization._id, driver._id, instructor._id);
+    }
+
+    return {
+      message: 'Driver registered',
+      data: {
+        _id: driver._id,
+        name: driver.fullName,
+        email: driver.email,
+        status: driver.status,
+        instructor: instructor ? { _id: instructor._id, name: instructor.fullName } : null,
+      },
+    };
+  }
+
+  /** Removes the driver's supervision in this organization; without a supervisor, removes all of them. */
+  async unassign(organizationId: string, driverId: string, supervisorId?: string): Promise<MessageResponseDto> {
+    const driver = await this.usersService.findDriverInOrganization(driverId, organizationId);
+    if (!driver) throw new NotFoundException('Driver not found in this organization');
+
+    const { deletedCount } = await this.supervisionsRepository.unassign(
+      new Types.ObjectId(organizationId),
+      driver._id,
+      supervisorId ? new Types.ObjectId(supervisorId) : undefined,
+    );
+    if (deletedCount === 0) throw new NotFoundException('No matching assignment found for this driver');
+
+    return { message: 'Driver unassigned successfully' };
   }
 }

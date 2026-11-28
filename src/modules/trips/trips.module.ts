@@ -10,6 +10,8 @@ import { Trip, TripSchema } from './trips.model';
 import { TripsRepository } from './trips.repository';
 import { TripsService } from './trips.service';
 import { SupervisionModule } from '@modules/supervision/supervision.module';
+import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
+import { EventReviewController } from './event-review.controller';
 
 @Module({
   imports: [
@@ -18,9 +20,10 @@ import { SupervisionModule } from '@modules/supervision/supervision.module';
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
     ]),
     IncidentsModule,
-    SupervisionModule
+    SupervisionModule,
+    TransactionsModule,
   ],
-  controllers: [TripsController, TripMapController],
+  controllers: [TripsController, TripMapController, EventReviewController],
   providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository],
   exports: [TripsService],
 })

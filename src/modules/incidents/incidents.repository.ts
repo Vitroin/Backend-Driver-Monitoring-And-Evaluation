@@ -2,7 +2,8 @@ import { BaseRepository } from '@common/repositories';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
-import { Incident } from './incidents.model';
+import { ReviewStatus } from '@common/enums';
+import { Incident, IncidentReview } from './incidents.model';
 import type { IncidentOverview, IncidentOverviewFilter, IncidentRow, TripIncidentFilter } from './incidents.types';
 
 @Injectable()
@@ -23,6 +24,8 @@ export class IncidentsRepository extends BaseRepository<Incident> {
             ...(trip ? { trip: new Types.ObjectId(trip) } : {}),
             ...(since ? { occurredAt: { $gte: since } } : {}),
             ...(severities?.length ? { severity: { $in: severities } } : {}),
+            // Events dismissed as false detections don't count
+            'review.status': { $ne: ReviewStatus.FALSE_POSITIVE },
           },
         },
         {
@@ -68,9 +71,25 @@ export class IncidentsRepository extends BaseRepository<Incident> {
 
     return this.incidentModel
       .find(filter)
-      .select('trip type severity occurredAt location speedKmh clipUrl pointsDeducted')
+      .select('trip type severity occurredAt location speedKmh clipUrl pointsDeducted review')
       .sort({ occurredAt: 1 })
       .lean<IncidentRow[]>()
       .exec();
+  }
+
+  // Event review: replaces the review and returns the updated incident
+  setReview(id: Types.ObjectId, review: IncidentReview) {
+    return this.incidentModel.findByIdAndUpdate(id, { review }, { new: true, runValidators: true }).exec();
+  }
+
+  // Points lost and number of events over the trip's events that still count (not FALSE_POSITIVE)
+  async countedSummary(trip: Types.ObjectId): Promise<{ points: number; count: number }> {
+    const [row] = await this.incidentModel
+      .aggregate<{ points: number; count: number }>([
+        { $match: { trip, 'review.status': { $ne: ReviewStatus.FALSE_POSITIVE } } },
+        { $group: { _id: null, points: { $sum: '$pointsDeducted' }, count: { $sum: 1 } } },
+      ])
+      .exec();
+    return { points: row?.points ?? 0, count: row?.count ?? 0 };
   }
 }

@@ -4,6 +4,17 @@ import { User } from '@modules/users/user.model';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
 
+@Schema({ _id: false })
+export class OrganizationSettings {
+  // The score that meets the standard; applies at once to every evaluation
+  @Prop({ type: Number, min: 1, max: 100, default: 75 })
+  passThreshold: number;
+
+  // Speeding threshold copied onto trips planned from now on
+  @Prop({ type: Number, min: 5, max: 120, default: 40 })
+  speedLimitKmh: number;
+}
+export const OrganizationSettingsSchema = SchemaFactory.createForClass(OrganizationSettings);
 
 @Schema({ timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } })
 export class Organization {
@@ -19,12 +30,13 @@ export class Organization {
   @Prop({ type: String, enum: OrganizationTypes })
   organizationType: OrganizationTypes;
 
-
   organizationDrivers?: User[];
+
+  @Prop({ type: OrganizationSettingsSchema, default: () => ({}) })
+  settings: OrganizationSettings;
 
   organizationEmployees?: User[];
 }
-
 
 export const OrganizationSchema = SchemaFactory.createForClass(Organization);
 
@@ -42,9 +54,9 @@ OrganizationSchema.index(
 OrganizationSchema.virtual('organizationDrivers', {
   ref: User.name,
   localField: '_id',
-  foreignField: 'organization',           // the field on User that points at the organization
-  match: { role: UserRole.DRIVER },       // only drivers
-  options: { sort: { fullName: 1 } },     // users have no occurredAt
+  foreignField: 'organization', // the field on User that points at the organization
+  match: { role: UserRole.DRIVER }, // only drivers
+  options: { sort: { fullName: 1 } }, // users have no occurredAt
 });
 
 // The organization's employees (instructors, analysts), by name. The owner is not included.

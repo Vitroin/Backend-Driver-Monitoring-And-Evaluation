@@ -28,7 +28,8 @@ export type TripRouteQueryDto = z.infer<typeof tripRouteQuerySchema>;
 
 export const tripIncidentsQuerySchema = z.strictObject({
   eventType: z.enum(IncidentType).optional(),
-  severity: z.enum(IncidentSeverity).optional(),
+  // 1 low, 2 medium, 3 high; query strings are text, so coerce
+  severity: z.coerce.number().pipe(z.enum(IncidentSeverity)).optional(),
 });
 export type TripIncidentsQueryDto = z.infer<typeof tripIncidentsQuerySchema>;
 

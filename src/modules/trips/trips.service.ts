@@ -1,7 +1,7 @@
 import type { DataResponseDto } from '@common';
-import { IncidentType } from '@common/enums';
+import { IncidentType, Permission, ReviewStatus, UserRole } from '@common/enums';
 import { IncidentsService } from '@modules/incidents/incidents.service';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
 import { type TripViewer } from './helpers/trip-access';
@@ -9,7 +9,10 @@ import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
 import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
 import { TripsRepository } from './trips.repository';
 import { DriverScopeService } from '@modules/supervision/driver-scope.service';
-import { scopeAllows } from '@modules/supervision/driver-scope';
+import { inScope } from '@modules/supervision/driver-scope';
+import { effectivePermissions } from '@modules/organizations/permissions';
+import { TransactionService } from '@shared/modules/transactions/transactions.service';
+import type { ReviewEventDto } from './dtos/review-event.dto';
 
 @Injectable()
 export class TripsService {
@@ -17,6 +20,7 @@ export class TripsService {
     private readonly tripsRepository: TripsRepository,
     private readonly incidentsService: IncidentsService,
     private readonly driverScopeService: DriverScopeService,
+    private readonly transactions: TransactionService,
   ) {}
 
   //---------- used by the Trip Dashboard ----------
@@ -77,7 +81,10 @@ export class TripsService {
   async incidentAnalysis(viewer: TripViewer, tripId: Types.ObjectId) {
     await this.findViewableTrip(viewer, tripId);
 
-    const incidents = await this.incidentsService.findByTrip(tripId);
+    // Events dismissed as false detections don't count, so the breakdown matches the score
+    const incidents = (await this.incidentsService.findByTrip(tripId)).filter(
+      (incident) => incident.review?.status !== ReviewStatus.FALSE_POSITIVE,
+    );
     const analysis = Object.values(IncidentType).map((incidentType) => {
       const ofType = incidents.filter((incident) => incident.type === incidentType);
       return {
@@ -158,13 +165,51 @@ export class TripsService {
     };
   }
 
-  // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed
+  //---------- Event review (PATCH /events/:id/review) ----------
+
+  // A driving school reviews with EVALUATIONS_MANAGE, a fleet with INCIDENTS_MANAGE (to mark false detections).
+  // Marking an event FALSE_POSITIVE takes it out of the trip's score, so the trip is re-scored here.
+  async reviewEvent(viewer: TripViewer, incidentId: Types.ObjectId, dto: ReviewEventDto) {
+    const held = effectivePermissions(viewer);
+    if (!held.includes(Permission.EVALUATIONS_MANAGE) && !held.includes(Permission.INCIDENTS_MANAGE)) {
+      throw new ForbiddenException('You are not allowed to do this');
+    }
+
+    const incident = await this.incidentsService.findById(incidentId);
+    if (!incident) throw new NotFoundException('Event not found');
+    // Same rule as the trip: a viewer who can't see the trip can't review its events
+    await this.findViewableTrip(viewer, incident.trip);
+
+    return this.transactions.run(async () => {
+      const updated = await this.incidentsService.setReview(incidentId, {
+        status: dto.status,
+        comment: dto.comment,
+        reviewer: viewer._id,
+        reviewedAt: new Date(),
+      });
+
+      // Re-score from the events that still count (simplified: each event keeps its stored pointsDeducted)
+      const { points, count } = await this.incidentsService.countedSummary(incident.trip);
+      await this.tripsRepository.updateById(incident.trip.toString(), {
+        score: roundToOneDecimal(Math.max(0, 100 - points)),
+        eventsCount: count,
+      });
+
+      return { message: 'Event reviewed', data: updated };
+    });
+  }
+
+  // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed.
+  // Drivers see their own trips; staff also need TRIPS_VIEW, so insurers (never offered it) see none.
   private async findViewableTrip(viewer: TripViewer, tripId: Types.ObjectId) {
     const [trip, scope] = await Promise.all([
       this.tripsRepository.findMapTrip(tripId),
       this.driverScopeService.resolve(viewer),
     ]);
-    if (!trip || !scopeAllows(scope, trip)) throw new NotFoundException('Trip not found');
+    if (!trip) throw new NotFoundException('Trip not found');
+    const staffWithoutTrips =
+      viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW);
+    if (staffWithoutTrips || !inScope(scope, trip)) throw new NotFoundException('Trip not found');
     return trip;
   }
 }

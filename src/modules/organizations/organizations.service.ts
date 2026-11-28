@@ -1,16 +1,23 @@
-import { ConflictException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
-import { mongo, Types } from 'mongoose';
+import { UserRole } from '@common/enums';
 import { AuthService } from '@modules/auth/auth.service';
-import { UsersService } from '@modules/users/users.service';
 import type { UserDocument } from '@modules/users/user.model';
+import { UsersService } from '@modules/users/users.service';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
+import { mongo, Types } from 'mongoose';
 import { CreateOrganizationDto } from './dtos/create-organization.dto';
 import { InviteEmployeeDto } from './dtos/invite-employee.dto';
-import { OrganizationsRepository } from './organization.repository';
 import { OrganizationsFactory } from './organization.factory';
+import { OrganizationsRepository } from './organization.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
-import { UserRole } from '@common/enums';
+import { effectivePermissions, normalizePermissions } from './permissions';
+import { UpdateSettingsDto } from './dtos';
 
 @Injectable()
 export class OrganizationsService {
@@ -22,7 +29,6 @@ export class OrganizationsService {
     private readonly authService: AuthService,
   ) {}
 
-  
   findById(id: string) {
     return this.organizationsRepository.findById(id);
   }
@@ -100,8 +106,14 @@ export class OrganizationsService {
       ...(inviter.role !== UserRole.SUPER_ADMIN && { organizationOwner: inviter._id }),
     });
     if (!organization) throw new NotFoundException('Organization not found');
+    const permissions = normalizePermissions(dto.permissions, organization.organizationType);
+    const held = new Set(effectivePermissions(inviter));
+    // Nobody grants a permission they don't hold
+    if (!permissions.every((p) => held.has(p))) throw new ForbiddenException('Beyond your own permissions');
+
     await this.authService.inviteUser({
       ...dto,
+      permissions,
       role: EMPLOYEE_ROLES[organization.organizationType],
       organization: organizationId,
     });
@@ -122,6 +134,41 @@ export class OrganizationsService {
     return {
       success: true,
       message: 'Organization owner assigned successfully',
+    };
+  }
+
+  /** Creates a DRIVER account in the organization and emails the setup link. 409 if the email is taken. */
+  async inviteDriver(organizationId: Types.ObjectId, fullName: string, email: string) {
+    await this.authService.inviteUser({
+      fullName,
+      email,
+      role: UserRole.DRIVER,
+      organization: organizationId.toString(),
+    });
+    const driver = await this.usersService.findByEmailInOrganization(email, organizationId.toString());
+    if (!driver) throw new InternalServerErrorException('Driver was not created');
+    return driver;
+  }
+
+  // id is the logged-in user's organization; the super admin has none, so it can be missing
+  async getProfile(id: Types.ObjectId | undefined) {
+    if (!id) throw new NotFoundException('Organization not found');
+    const org = await this.organizationsRepository.findById(id.toString());
+    if (!org) throw new NotFoundException('Organization not found');
+    return {
+      message: 'Organization',
+      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
+    };
+  }
+
+  async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {
+    const org = await this.organizationsRepository.updateById(id.toString(), {
+      $set: { 'settings.passThreshold': passThreshold, 'settings.speedLimitKmh': speedLimitKmh },
+    });
+    if (!org) throw new NotFoundException('Organization not found');
+    return {
+      message: 'Settings updated',
+      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
     };
   }
 }

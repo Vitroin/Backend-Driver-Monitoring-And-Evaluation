@@ -9,10 +9,10 @@ export const myIncidentsQuerySchema = z.strictObject({
   // Only the last N days (Main Dashboard = 60, car widget / major events = 21). Omit for all time
   sinceDays: z.coerce.number().int().min(1).max(365).optional(),
 
-  // Comma-separated: ?severity=medium,high
+  // Comma-separated numbers: ?severity=2,3 (medium and high). Query strings are text, so coerce each one
   severity: z
     .string()
-    .transform((v) => v.split(',').map((s) => s.trim()))
+    .transform((v) => v.split(',').map((s) => Number(s.trim())))
     .pipe(z.array(z.enum(IncidentSeverity)))
     .optional(),
 

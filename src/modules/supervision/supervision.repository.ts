@@ -18,4 +18,22 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
       .exec();
     return rows.map((row) => row.driver);
   }
+
+
+  //Todo: LOOK OVER MODULAR ARCHITECTURE OF SUPERVISIORS TO KEEP OR NOT 
+
+  /** Sets the driver's one instructor, replacing any earlier one. */
+  replaceInstructor(organization: Types.ObjectId, driver: Types.ObjectId, supervisor: Types.ObjectId) {
+    return this.model
+      .findOneAndUpdate(
+        { organization, driver, exclusive: true },
+        { $set: { supervisor } },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      )
+      .exec();
+  }
+
+  unassign(organization: Types.ObjectId, driver: Types.ObjectId, supervisor?: Types.ObjectId) {
+    return this.model.deleteMany({ organization, driver, ...(supervisor && { supervisor }) }).exec();
+  }
 }

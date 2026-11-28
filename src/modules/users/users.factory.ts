@@ -12,10 +12,11 @@ export class UsersFactory {
     user.fullName = dto.fullName;
     user.email = dto.email;
     user.passwordHash = hashedPassword;
-    user.age = dto.age;
-    user.gender = dto.gender;
+    user.age = dto.age ?? null;
+    user.gender = dto.gender ?? null;
     user.role = dto.role;
     if (dto.organization) user.organization = new Types.ObjectId(dto.organization);
+    user.permissions = dto.permissions ?? [];
     return user;
   }
 

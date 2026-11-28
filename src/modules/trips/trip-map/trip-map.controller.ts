@@ -1,4 +1,4 @@
-import { AllowedRoles, BaseResponseSchema, CurrentUser } from '@common';
+import { BaseResponseSchema, CurrentUser } from '@common';
 import type { DataResponseDto } from '@common';
 import type { UserDocument } from '@modules/users/user.model';
 import { Controller, Get, Param, Query } from '@nestjs/common';
@@ -22,10 +22,9 @@ import {
   type TripMapQueryDto,
   type TripRouteQueryDto,
 } from './trip_map.dto';
-import { TRIP_VIEWER_ROLES } from '@modules/supervision/driver-scope.service';
 
-// The trip page's map. Login required: a driver sees their own trips, organization staff their organization's trips.
-@AllowedRoles(TRIP_VIEWER_ROLES)
+// The trip page's map. Login required: a driver sees their own trips, staff with TRIPS_VIEW the drivers in their scope.
+// TripMapService.findViewableTrip does the check, so there's no role list here.
 @ApiBearerAuth()
 @Controller('trips')
 export class TripMapController {

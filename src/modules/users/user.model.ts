@@ -1,8 +1,8 @@
-import { Language, UserGender } from '@common/enums';
+import { Language, Permission, UserGender } from '@common/enums';
 import { UserRole } from '@common/enums/user/user_roles.enum';
 import { UserStatus } from '@common/enums/user/user_status.enum';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import  { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -37,11 +37,12 @@ export class User {
   @Prop({ type: Types.ObjectId, required: true, default: () => new Types.ObjectId() })
   securityStamp: Types.ObjectId;
 
-  @Prop({ required: true })
-  age: number;
+  // Optional: drivers and employees are invited with only a name and email, and fill these in later
+  @Prop({ type: Number, default: null })
+  age: number | null;
 
-  @Prop({ type: String, required: true, enum: UserGender, default: UserGender.MALE })
-  gender: UserGender;
+  @Prop({ type: String, enum: UserGender, default: null })
+  gender: UserGender | null;
 
   @Prop({ required: true, type: String, enum: UserStatus, default: UserStatus.WAITING_FOR_ACTIVATION })
   status: UserStatus;
@@ -54,6 +55,10 @@ export class User {
 
   @Prop({ default: true })
   mustChangePassword: boolean;
+
+  // Granted by the owner, already normalized (implied ones included). Empty for owners, drivers and the admin.
+  @Prop({ type: [String], enum: Permission, default: [] })
+  permissions: Permission[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

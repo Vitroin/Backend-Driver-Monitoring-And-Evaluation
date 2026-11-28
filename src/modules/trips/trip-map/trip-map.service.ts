@@ -1,12 +1,12 @@
 import type { DataResponseDto } from '@common';
-import { IncidentCategory } from '@common/enums';
+import { IncidentCategory, Permission, UserRole } from '@common/enums';
 import { INCIDENT_CATEGORY } from '@modules/incidents/incident-category';
 import { IncidentsService } from '@modules/incidents/incidents.service';
 import type { TripIncidentFilter } from '@modules/incidents/incidents.types';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { IncidentMarkerDto, RoutePointDto, TimelineEventDto, TripMapDto, TripRouteDto } from '../response';
-import { canViewTrip, type TripViewer } from '../helpers/trip-access';
+import { type TripViewer } from '../helpers/trip-access';
 import {
   buildSpeedSegments,
   classifySpeed,
@@ -17,6 +17,9 @@ import {
 import { TripRouteRepository, type RouteTimeRange } from './trip-route.repository';
 import type { TripMapQueryDto, TripRouteQueryDto } from './trip_map.dto';
 import { TripsRepository, type MapTripRow } from '../trips.repository';
+import { effectivePermissions } from '@modules/organizations/permissions';
+import { DriverScopeService, ScopeViewer } from '@modules/supervision/driver-scope.service';
+import { inScope } from '@modules/supervision/driver-scope';
 const secondsSince = (start: Date, at: Date): number => (at.getTime() - start.getTime()) / 1000;
 
 // The trip page's map: the GPS route coloured by speed, the incident markers, and the timeline under it
@@ -26,6 +29,7 @@ export class TripMapService {
     private readonly tripsRepository: TripsRepository,
     private readonly tripRouteRepository: TripRouteRepository,
     private readonly incidentsService: IncidentsService,
+    private readonly driverScope: DriverScopeService,
   ) {}
 
   async getRoute(
@@ -91,9 +95,14 @@ export class TripMapService {
   }
 
   // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed
-  private async findViewableTrip(viewer: TripViewer, tripId: Types.ObjectId): Promise<MapTripRow> {
+  private async findViewableTrip(viewer: ScopeViewer, tripId: Types.ObjectId) {
     const trip = await this.tripsRepository.findMapTrip(tripId);
-    if (!trip || !canViewTrip(viewer, trip)) throw new NotFoundException('Trip not found');
+    if (!trip) throw new NotFoundException('Trip not found');
+    const staffWithoutTrips =
+      viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW);
+    if (staffWithoutTrips || !inScope(await this.driverScope.resolve(viewer), trip)) {
+      throw new NotFoundException('Trip not found');
+    }
     return trip;
   }
 

@@ -5,7 +5,7 @@ import { Incident } from './incidents.model';
 // One incident as returned by the repository queries
 export type IncidentRow = Pick<
   Incident,
-  'trip' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted'
+  'trip' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review'
 > & { _id: Types.ObjectId };
 
 // What findOverview returns: the top incidents + counts for all matching incidents

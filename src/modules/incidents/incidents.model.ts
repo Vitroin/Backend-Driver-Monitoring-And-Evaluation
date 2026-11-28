@@ -1,4 +1,4 @@
-import { IncidentSeverity, IncidentType } from '@common/enums';
+import { IncidentSeverity, IncidentType, ReviewStatus } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
@@ -15,6 +15,24 @@ export class IncidentLocation {
 }
 
 const IncidentLocationSchema = SchemaFactory.createForClass(IncidentLocation);
+
+// A staff member's decision about the event. Every event starts PENDING.
+@Schema({ _id: false })
+export class IncidentReview {
+  @Prop({ type: String, enum: ReviewStatus, default: ReviewStatus.PENDING })
+  status: ReviewStatus;
+
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'User', default: null })
+  reviewer: Types.ObjectId | null;
+
+  @Prop({ type: String, default: null })
+  comment: string | null;
+
+  @Prop({ type: Date, default: null })
+  reviewedAt: Date | null;
+}
+
+const IncidentReviewSchema = SchemaFactory.createForClass(IncidentReview);
 
 /*
  * One event detected during a trip (e.g. harsh braking, eye closure).
@@ -36,7 +54,8 @@ export class Incident {
   @Prop({ type: String, enum: IncidentType, required: true })
   type: IncidentType;
 
-  @Prop({ type: String, enum: IncidentSeverity, required: true })
+  // 1 low, 2 medium, 3 high
+  @Prop({ type: Number, enum: [IncidentSeverity.LOW, IncidentSeverity.MEDIUM, IncidentSeverity.HIGH], required: true })
   severity: IncidentSeverity;
 
   // When the event happened (the 12:27 in the report), not when the document was saved
@@ -66,6 +85,10 @@ export class Incident {
   // Stored as a positive number; the report shows it as -5.6
   @Prop({ required: true, min: 0 })
   pointsDeducted: number;
+
+  // A FALSE_POSITIVE event no longer counts toward the trip's score
+  @Prop({ type: IncidentReviewSchema, default: () => ({}) })
+  review: IncidentReview;
 
   createdAt: Date;
   updatedAt: Date;

@@ -139,6 +139,7 @@ async function seedIncidents() {
           _id: seed !== null ? seededId(`extra-incident:${seed}:${trip._id}:${n}`) : new Types.ObjectId(),
           trip: trip._id,
           driver: trip.driver, // the trip's driver, checked above
+          organization: trip.organization, // the trip's organization, checked above
           type,
           severity,
           occurredAt: point?.recordedAt ?? faker.date.between({ from: trip.startedAt, to: endedAt }),

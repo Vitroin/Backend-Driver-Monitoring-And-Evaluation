@@ -20,5 +20,6 @@ export function canViewTrip(viewer: TripViewer, trip: TripOwnership): boolean {
     return false;
   }
   
+  // 4. Employees can only see trips from their organization
   return trip.organization.equals(viewer.organization);
 }

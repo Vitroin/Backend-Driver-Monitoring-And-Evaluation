@@ -142,6 +142,7 @@ function buildPlan(passwordHash: string) {
           _id: seededId(`incident:${code}#${n}`),
           trip: tripId, // the trip inserted below
           driver: driver._id, // the trip's own driver, as Incident.driver requires
+          organization: driver.organization, // copied from the trip, as Incident.organization requires
           type,
           severity,
           occurredAt: faker.date.between({ from: startedAt, to: endedAt }),

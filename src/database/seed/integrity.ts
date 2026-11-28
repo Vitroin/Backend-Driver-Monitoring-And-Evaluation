@@ -10,6 +10,7 @@
  *   trips.driver                  → users: a driver
  *   trips.organization            → organizations: the driver's organization
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
+ *   incidents.organization        → organizations: the trip's organization
  *   trips.eventsCount / .score    ↔ the trip's incidents
  *   trippoints.trip               → trips
  *   notifications.recipient/trip/incident → users / trips / incidents, the incident on that trip
@@ -259,6 +260,26 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         ...only('_id', (s) => s.incidents),
         ...lookupOne(collections.trips, 'trip', 't'),
         { $match: { t: { $ne: null }, $expr: { $ne: ['$driver', '$t.driver'] } } },
+      ],
+    },
+    {
+      check: 'incidents.organization → organizations',
+      level: 'error',
+      model: models.incident,
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        ...lookupOne(collections.organizations, 'organization', 'o'),
+        { $match: { o: null } },
+      ],
+    },
+    {
+      check: "incident organization differs from its trip's organization",
+      level: 'error',
+      model: models.incident,
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        ...lookupOne(collections.trips, 'trip', 't'),
+        { $match: { t: { $ne: null }, $expr: { $ne: ['$organization', '$t.organization'] } } },
       ],
     },
     {

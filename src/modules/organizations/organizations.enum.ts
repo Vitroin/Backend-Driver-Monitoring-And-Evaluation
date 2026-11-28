@@ -13,6 +13,7 @@ export const OWNER_ROLES: Record<OrganizationTypes, UserRole> = {
   [OrganizationTypes.INSURANCE_COMPANY]: UserRole.INSURANCE_MANAGER,
 };
 
+
 // The role an employee invited into an organization gets, by organization type
 export const EMPLOYEE_ROLES: Record<OrganizationTypes, UserRole> = {
   [OrganizationTypes.DRIVING_SCHOOL]: UserRole.DRIVER_INSTRUCTOR,

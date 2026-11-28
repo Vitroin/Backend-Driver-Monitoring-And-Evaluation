@@ -1,4 +1,5 @@
-import { OrganizationTypes } from '@modules/organizations/organizations.enum';
+import { UserRole } from '@common/enums';
+import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { User } from '@modules/users/user.model';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
@@ -41,15 +42,16 @@ OrganizationSchema.index(
 OrganizationSchema.virtual('organizationDrivers', {
   ref: User.name,
   localField: '_id',
-  foreignField: 'User',
-  options: { sort: { occurredAt: 1 } },
-  autopopulate: true,
+  foreignField: 'organization',           // the field on User that points at the organization
+  match: { role: UserRole.DRIVER },       // only drivers
+  options: { sort: { fullName: 1 } },     // users have no occurredAt
 });
 
+// The organization's employees (instructors, analysts), by name. The owner is not included.
 OrganizationSchema.virtual('organizationEmployees', {
   ref: User.name,
   localField: '_id',
   foreignField: 'organization',
-  options: { sort: { occurredAt: 1 } },
-  autopopulate: true,
+  match: { role: { $in: Object.values(EMPLOYEE_ROLES) } },
+  options: { sort: { fullName: 1 } },
 });

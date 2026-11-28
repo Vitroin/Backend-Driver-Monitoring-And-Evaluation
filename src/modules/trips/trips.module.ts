@@ -9,6 +9,7 @@ import { TripsController } from './trips.controller';
 import { Trip, TripSchema } from './trips.model';
 import { TripsRepository } from './trips.repository';
 import { TripsService } from './trips.service';
+import { SupervisionModule } from '@modules/supervision/supervision.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { TripsService } from './trips.service';
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
     ]),
     IncidentsModule,
+    SupervisionModule
   ],
   controllers: [TripsController, TripMapController],
   providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository],

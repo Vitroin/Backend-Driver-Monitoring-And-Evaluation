@@ -12,7 +12,7 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
 
   async findDriverIds(supervisorId: Types.ObjectId, organizationId: Types.ObjectId): Promise<Types.ObjectId[]> {
     const rows = await this.model
-      .find({ supervisorId, organizationId })
+      .find({ supervisor: supervisorId, organization: organizationId })
       .select('driver _id')
       .lean<{ driver: Types.ObjectId }[]>()
       .exec();

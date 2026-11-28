@@ -1,19 +1,22 @@
 import type { DataResponseDto } from '@common';
 import { IncidentType } from '@common/enums';
-import { Injectable, NotFoundException } from '@nestjs/common';
 import { IncidentsService } from '@modules/incidents/incidents.service';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
-import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
-import { canViewTrip, type TripViewer } from './helpers/trip-access';
-import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
-import { TripsRepository } from './trips.repository';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
+import { type TripViewer } from './helpers/trip-access';
+import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
+import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
+import { TripsRepository } from './trips.repository';
+import { DriverScopeService } from '@modules/supervision/driver-scope.service';
+import { scopeAllows } from '@modules/supervision/driver-scope';
 
 @Injectable()
 export class TripsService {
   constructor(
     private readonly tripsRepository: TripsRepository,
     private readonly incidentsService: IncidentsService,
+    private readonly driverScopeService: DriverScopeService,
   ) {}
 
   //---------- used by the Trip Dashboard ----------
@@ -147,7 +150,6 @@ export class TripsService {
     return this.tripsRepository.averageLongTermScore(driverId);
   }
 
-  
   async progressGraph(driverId: string) {
     const [graphData] = await this.tripsRepository.progressGraph(driverId);
     return {
@@ -158,8 +160,11 @@ export class TripsService {
 
   // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed
   private async findViewableTrip(viewer: TripViewer, tripId: Types.ObjectId) {
-    const trip = await this.tripsRepository.findMapTrip(tripId);
-    if (!trip || !canViewTrip(viewer, trip)) throw new NotFoundException('Trip not found');
+    const [trip, scope] = await Promise.all([
+      this.tripsRepository.findMapTrip(tripId),
+      this.driverScopeService.resolve(viewer),
+    ]);
+    if (!trip || !scopeAllows(scope, trip)) throw new NotFoundException('Trip not found');
     return trip;
   }
 }

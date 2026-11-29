@@ -85,11 +85,8 @@ export class UsersService {
     return user;
   }
 
-  async findByEmail(email: string) {
-    const user = await this.usersRepository.findOne({ email });
-    return user;
-  }
-
+  // Email is unique only inside one organization (one person can have accounts in several), so a lookup
+  // by email always names the organization. Used to find a user right after inviting them.
   async findByEmailInOrganization(email: string, organizationId: string) {
     return this.usersRepository.findOne({
       email: email.toLowerCase(),

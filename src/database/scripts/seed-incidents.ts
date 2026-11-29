@@ -4,7 +4,8 @@
  * Usage (through the Nest build, like seed.ts):
  *   bun run seed:incidents                               # every completed trip
  *   bun run seed:incidents -- --trip=T-90001             # one trip
- *   bun run seed:incidents -- --driver=driver1@sdems.dev # one driver's trips
+ *   bun run seed:incidents -- --driver=driver1           # one driver's trips (by username: an email
+ *                                                        # can belong to accounts in several organizations)
  *   bun run seed:incidents -- --count=5                  # exactly 5 per trip (default: random 1–4)
  *   bun run seed:incidents -- --seed=7                   # repeatable: the same seed adds the same incidents,
  *                                                        # and refuses to add them twice
@@ -15,13 +16,13 @@
  *
  * Each incident is placed on the trip's recorded route when it has one (time, location and speed of a
  * real GPS fix), otherwise near Cairo. Afterwards each touched trip's eventsCount and score are
- * recalculated from ALL of its incidents. Everything is written in one transaction and checked before it commits.
+ * recalculated from ALL of its incidents that still count (not FALSE_POSITIVE). Everything is written in one transaction and checked before it commits.
  */
 
 import { faker } from '@faker-js/faker';
 import { QueryFilter, Types } from 'mongoose';
 import { Trip } from '@modules/trips/trips.model';
-import { IncidentType, TripStatus, UserRole } from '@common/enums';
+import { IncidentType, ReviewStatus, TripStatus, UserRole } from '@common/enums';
 import {
   bootstrap,
   fallbackLocation,
@@ -61,10 +62,10 @@ async function seedIncidents() {
     const tripCode = arg('trip');
     if (tripCode) filter.code = tripCode;
 
-    const driverEmail = arg('driver');
-    if (driverEmail) {
-      const driver = await models.user.findOne({ email: driverEmail.toLowerCase() }, { _id: 1 }).lean();
-      if (!driver) throw new Error(`No user with email ${driverEmail}`);
+    const driverUsername = arg('driver');
+    if (driverUsername) {
+      const driver = await models.user.findOne({ username: driverUsername.toLowerCase() }, { _id: 1 }).lean();
+      if (!driver) throw new Error(`No user with username ${driverUsername}`);
       filter.driver = driver._id;
     }
 
@@ -170,9 +171,10 @@ async function seedIncidents() {
       async () => {
         await models.incident.insertMany(incidents);
 
-        // Recalculate from every incident of the trip (old + new), not just the ones added now
+        // Recalculate from every incident of the trip (old + new) that still counts, not just the ones added now:
+        // events dismissed as false detections are left out, as TripsService.reviewEvent does
         const totals = await models.incident.aggregate<{ _id: Types.ObjectId; count: number; deducted: number }>([
-          { $match: { trip: { $in: tripIds } } },
+          { $match: { trip: { $in: tripIds }, 'review.status': { $ne: ReviewStatus.FALSE_POSITIVE } } },
           { $group: { _id: '$trip', count: { $sum: 1 }, deducted: { $sum: '$pointsDeducted' } } },
         ]);
         await models.trip.bulkWrite(

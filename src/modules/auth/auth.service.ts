@@ -241,7 +241,7 @@ export class AuthService implements OnModuleInit {
       throw new ForbiddenException('Only invited users can be sent an activation email');
     }
     const token = await this.tokenService.issueOneTimeToken(OneTimeTokenPurpose.ACCOUNT_ACTIVATION, user.id);
-    await this.authMailService.sendInvitationEmail(user.email, token);
+    await this.authMailService.sendInvitationEmail(user.email, user.username, token);
   }
 
   /** Sets a new password and ends every existing session, in one transaction. */

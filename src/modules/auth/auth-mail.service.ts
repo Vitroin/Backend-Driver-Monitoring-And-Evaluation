@@ -12,14 +12,16 @@ export class AuthMailService {
     private readonly configService: ConfigService,
   ) {}
 
-  async sendInvitationEmail(to: string, activationToken: string) {
+  async sendInvitationEmail(to: string, username: string, activationToken: string) {
     const activationLink = this.clientLink('/activate-account', activationToken);
     await this.mailService.sendMail({
       to,
       subject: 'Welcome to Sahi! Activate Your Account',
-      text: `You have been invited to join Sahi. Open the link below to activate your account and set your password.\n\n${activationLink}\n\n${IGNORE_NOTICE}`,
+      // The username goes in both versions: mail clients that show only the text part need it too
+      text: `You have been invited to join Sahi. Open the link below to activate your account and set your password.\n\nYour username: ${username}\nYou will use it to log in.\n\n${activationLink}\n\n${IGNORE_NOTICE}`,
       html: `
         <p>You have been invited to join Sahi. Click the button below to activate your account and set your password.</p>
+        <p>Your username: <strong>${username}</strong><br>You will use it to log in.</p>
         <p><a href="${activationLink}" rel="noopener noreferrer">Activate Account</a></p>
         <p>${IGNORE_NOTICE}</p>`,
     });

@@ -21,11 +21,15 @@ import * as argon2 from 'argon2';
 import { User } from '@modules/users/user.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
-import { UserRole } from '@common/enums';
+import { normalizePermissions } from '@modules/organizations/permissions';
+import { Permission, UserRole } from '@common/enums';
 import {
   assertCanSeed,
   assignInTurn,
   assertNoForeignMembers,
+  assertNoForeignReviews,
+  assertUsernamesFree,
+  syncSeedIndexes,
   bootstrap,
   findSeededScope,
   insertOrganizationsAndUsers,
@@ -52,12 +56,28 @@ const CONFIG = {
   fakerSeed: 42,
 };
 
+// What each employee is granted, by organization type: employee1 sees every driver, employee2 only the
+// drivers assigned to them (for insurers: underwriting vs claims). Implied ones are added by normalizePermissions.
+const { DRIVERS_VIEW, TRIPS_VIEW, TRIPS_MANAGE, EVALUATIONS_MANAGE, INCIDENTS_MANAGE, CLAIMS_MANAGE } = Permission;
+const EMPLOYEE_PERMISSIONS: Record<OrganizationTypes, Permission[][]> = {
+  [OrganizationTypes.DRIVING_SCHOOL]: [
+    [DRIVERS_VIEW, TRIPS_MANAGE, EVALUATIONS_MANAGE],
+    [TRIPS_VIEW, EVALUATIONS_MANAGE],
+  ],
+  [OrganizationTypes.FLEET_COMPANY]: [[DRIVERS_VIEW, TRIPS_MANAGE, INCIDENTS_MANAGE], [TRIPS_VIEW]],
+  [OrganizationTypes.INSURANCE_COMPANY]: [[DRIVERS_VIEW], [CLAIMS_MANAGE]],
+};
+const employeePermissions = (type: OrganizationTypes, i: number) => {
+  const sets = EMPLOYEE_PERMISSIONS[type];
+  return normalizePermissions(sets[Math.min(i, sets.length - 1)], type);
+};
+
 // ---------------------------------------------------------------------------
 // Plan: every document, with every id, before anything is written
 // ---------------------------------------------------------------------------
 function buildPlan(passwordHash: string) {
-  const user = (role: UserRole, username: string, organization: Types.ObjectId) =>
-    mkUser(role, username, `${username}@${CONFIG.emailDomain}`, organization, passwordHash);
+  const user = (role: UserRole, username: string, organization: Types.ObjectId, permissions: Permission[] = []) =>
+    mkUser(role, username, `${username}@${CONFIG.emailDomain}`, organization, passwordHash, permissions);
 
   // ---------------- Organizations ----------------
   const organizations = {
@@ -72,7 +92,12 @@ function buildPlan(passwordHash: string) {
     const owner = user(OWNER_ROLES[organization.organizationType], `${key}-owner`, organization._id);
     organization.organizationOwner = owner._id;
     const employees = Array.from({ length: CONFIG.employeesPerOrganization }, (_, i) =>
-      user(EMPLOYEE_ROLES[organization.organizationType], `${key}-employee${i + 1}`, organization._id),
+      user(
+        EMPLOYEE_ROLES[organization.organizationType],
+        `${key}-employee${i + 1}`,
+        organization._id,
+        employeePermissions(organization.organizationType, i),
+      ),
     );
     return [owner, ...employees];
   });
@@ -93,7 +118,8 @@ function buildPlan(passwordHash: string) {
       (member) => member.organization.equals(organization._id) && member.role === EMPLOYEE_ROLES[organization.organizationType],
     );
   const supervisions = [
-    ...assignInTurn(employeesOf(organizations.school), learners),
+    // a learner has exactly one instructor (exclusive); a fleet driver may have several managers
+    ...assignInTurn(employeesOf(organizations.school), learners, true),
     ...assignInTurn(employeesOf(organizations.fleet), fleetDrivers),
   ];
 
@@ -127,6 +153,9 @@ async function seed() {
     });
     assertCanSeed(existing, fresh);
     await assertNoForeignMembers(models, existing);
+    await assertNoForeignReviews(models, existing);
+    await assertUsernamesFree(models, plan.users, existing);
+    await syncSeedIndexes(models); // outside the transaction: index changes can't run inside one
 
     const { removed } = await runSeedTransaction(context, { fresh, existing, seeded: plan.scope }, () =>
       insertOrganizationsAndUsers(models, {
@@ -158,7 +187,10 @@ async function seed() {
         drivers: organization.organizationDrivers?.length ?? 0,
         expectedDrivers: drivers.filter((member) => inOrganization(member, organization._id)).length,
         employees: organization.organizationEmployees?.length ?? 0,
-        expectedEmployees: staff.filter((member) => inOrganization(member, organization._id)).length,
+        // the organizationEmployees virtual leaves the owner out, so the expected count does too
+        expectedEmployees: staff.filter(
+          (member) => inOrganization(member, organization._id) && member._id.toString() !== organization.organizationOwner?.toString(),
+        ).length,
       })),
     );
 
@@ -184,7 +216,10 @@ async function seed() {
       })),
     );
     console.log(`Supervisions: ${seededSupervisions.length} read back, ${supervisions.length} expected`);
-    console.log(`Login with any *@${CONFIG.emailDomain} account / ${CONFIG.defaultPassword}`);
+    // Login is by username, not email
+    console.log(
+      `Login with a username (school-owner, school-employee1, fleet-owner, insurance-owner, school-driver1, ...) / ${CONFIG.defaultPassword}`,
+    );
   } finally {
     await context.app.close();
   }

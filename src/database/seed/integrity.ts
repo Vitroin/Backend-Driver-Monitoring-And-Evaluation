@@ -3,23 +3,28 @@
  * Used by every seed before it commits (scoped to what it seeded) and by verify-seed.ts (the whole database).
  *
  *   users.organization            → organizations           (every role but super_admin needs one)
- *   organizations.owner           → users, a member of that organization, with the OWNER_ROLES role (warning)
+ *   users.permissions             only on employees, and only what the organization type offers
+ *   organizations.owner           → users, a member of that organization, with the OWNER_ROLES role
  *   supervisions.organization     → organizations
  *   supervisions.driver           → users: a driver of the supervision's organization
  *   supervisions.supervisor       → users: in that organization, with the EMPLOYEE_ROLES role for its type
+ *   supervisions.exclusive        true in driving schools (one instructor per trainee), false elsewhere
  *   trips.driver                  → users: a driver
  *   trips.organization            → organizations: the driver's organization
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
  *   incidents.organization        → organizations: the trip's organization
- *   trips.eventsCount / .score    ↔ the trip's incidents
+ *   incidents.severity            1, 2 or 3
+ *   incidents.review.reviewer     → users of the incident's organization; set whenever the review isn't PENDING
+ *   trips.eventsCount / .score    ↔ the trip's incidents that still count (not FALSE_POSITIVE)
  *   trippoints.trip               → trips
  *   notifications.recipient/trip/incident → users / trips / incidents, the incident on that trip
  *   refreshtokens.userId          → users
  */
 
 import type { Model, PipelineStage, Types } from 'mongoose';
-import { TripStatus, UserRole } from '@common/enums';
-import { EMPLOYEE_ROLES, OWNER_ROLES } from '@modules/organizations/organizations.enum';
+import { IncidentSeverity, ReviewStatus, TripStatus, UserRole } from '@common/enums';
+import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
+import { PERMISSIONS_OFFERED } from '@modules/organizations/permissions';
 import type { SeedModels, SeedScope } from './seed-kit';
 
 export interface IntegrityProblem {
@@ -69,6 +74,16 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     },
   });
   const ownerRole = roleFor(OWNER_ROLES, '$organizationType');
+  // The permissions a type offers, read from the organization type at `typeField`
+  const offeredFor = (typeField: string) => ({
+    $switch: {
+      branches: Object.entries(PERMISSIONS_OFFERED).map(([type, offered]) => ({
+        case: { $eq: [typeField, type] },
+        then: [...offered],
+      })),
+      default: [],
+    },
+  });
 
   // A seed's supervisions: those in its organizations or between its users
   const onlySupervisions: PipelineStage[] = scope
@@ -104,8 +119,34 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       model: models.user,
       pipeline: [...only('_id', (s) => s.users), { $match: { role: { $ne: UserRole.SUPER_ADMIN }, organization: null } }],
     },
+    {
+      check: 'employee holds a permission its organization type does not offer',
+      level: 'error',
+      model: models.user,
+      pipeline: [
+        ...only('_id', (s) => s.users),
+        { $match: { role: { $in: Object.values(EMPLOYEE_ROLES) }, 'permissions.0': { $exists: true } } },
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        { $match: { $expr: { $not: { $setIsSubset: ['$permissions', offeredFor('$org.organizationType')] } } } },
+      ],
+    },
+    {
+      check: 'owner, driver or super admin has stored permissions (theirs come from the role)',
+      level: 'warning',
+      model: models.user,
+      pipeline: [
+        ...only('_id', (s) => s.users),
+        { $match: { role: { $nin: Object.values(EMPLOYEE_ROLES) }, 'permissions.0': { $exists: true } } },
+      ],
+    },
 
     // ---------------- organizations ----------------
+    {
+      check: 'organization has no owner',
+      level: 'warning',
+      model: models.organization,
+      pipeline: [...only('_id', (s) => s.organizations), { $match: { organizationOwner: null } }],
+    },
     {
       check: 'organizations.organizationOwner → users',
       level: 'error',
@@ -130,7 +171,7 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     },
     {
       check: "organization owner's role is not the OWNER_ROLES role for its type",
-      level: 'warning',
+      level: 'error',
       model: models.organization,
       pipeline: [
         ...only('_id', (s) => s.organizations),
@@ -180,6 +221,36 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         },
       ],
     },
+    {
+      check: 'supervision exclusive flag does not fit its organization type (true in driving schools only)',
+      level: 'error',
+      model: models.supervision,
+      pipeline: [
+        ...onlySupervisions,
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        {
+          $match: {
+            org: { $ne: null },
+            $expr: {
+              $ne: [{ $ifNull: ['$exclusive', false] }, { $eq: ['$org.organizationType', OrganizationTypes.DRIVING_SCHOOL] }],
+            },
+          },
+        },
+      ],
+    },
+    {
+      // samples are trainee (driver) ids, not supervision ids
+      check: 'trainee has more than one instructor',
+      level: 'error',
+      model: models.supervision,
+      pipeline: [
+        ...onlySupervisions,
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        { $match: { 'org.organizationType': OrganizationTypes.DRIVING_SCHOOL } },
+        { $group: { _id: '$driver', count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ],
+    },
 
     // ---------------- trips ----------------
     {
@@ -220,6 +291,12 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         ...only('_id', (s) => s.trips),
         { $match: { status: TripStatus.COMPLETED, eventsCount: { $ne: null } } },
         { $lookup: { from: collections.incidents, localField: '_id', foreignField: 'trip', as: 'inc' } },
+        // only the events that still count: a FALSE_POSITIVE review takes an event out of the score
+        {
+          $set: {
+            inc: { $filter: { input: '$inc', cond: { $ne: ['$$this.review.status', ReviewStatus.FALSE_POSITIVE] } } },
+          },
+        },
         {
           $set: {
             count: { $size: '$inc' },
@@ -280,6 +357,40 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         ...only('_id', (s) => s.incidents),
         ...lookupOne(collections.trips, 'trip', 't'),
         { $match: { t: { $ne: null }, $expr: { $ne: ['$organization', '$t.organization'] } } },
+      ],
+    },
+    {
+      check: 'incident severity is not 1, 2 or 3',
+      level: 'error',
+      model: models.incident,
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        { $match: { severity: { $nin: [IncidentSeverity.LOW, IncidentSeverity.MEDIUM, IncidentSeverity.HIGH] } } },
+      ],
+    },
+    {
+      check: "incidents.review.reviewer → users of the incident's organization",
+      level: 'error',
+      model: models.incident,
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        { $match: { 'review.reviewer': { $ne: null } } },
+        ...lookupOne(collections.users, 'review.reviewer', 'r'),
+        { $match: { $or: [{ r: null }, { $expr: { $ne: ['$r.organization', '$organization'] } }] } },
+      ],
+    },
+    {
+      check: 'reviewed incident (CONFIRMED / FALSE_POSITIVE) has no reviewer or review date',
+      level: 'error',
+      model: models.incident,
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        {
+          $match: {
+            'review.status': { $in: [ReviewStatus.CONFIRMED, ReviewStatus.FALSE_POSITIVE] },
+            $or: [{ 'review.reviewer': null }, { 'review.reviewedAt': null }],
+          },
+        },
       ],
     },
     {

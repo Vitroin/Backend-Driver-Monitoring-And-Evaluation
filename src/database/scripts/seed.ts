@@ -6,7 +6,9 @@
  *   bun run seed          # nest build && node dist/database/scripts/seed.js
  *   bun run seed:fresh    # same, with --fresh (replaces previously seeded data)
  *
- * Seeds: organizations, users (instructors, analysts, drivers), supervisions, trips, incidents.
+ * Seeds: organizations, users (owners, instructors, analysts, drivers), supervisions, trips, incidents.
+ * Each organization's owner has its OWNER_ROLES role. The first instructor and analyst see every driver
+ * (DRIVERS_VIEW); the others see only the drivers assigned to them. Learners have exactly one instructor.
  * The super admin is not seeded here — use `bun run seed:super-admin`.
  *
  * Every record that points at another one carries the id its parent is inserted with: all ids are worked
@@ -17,13 +19,17 @@
 import { Types } from 'mongoose';
 import { faker } from '@faker-js/faker';
 import * as argon2 from 'argon2';
-import { OrganizationTypes } from '@modules/organizations/organizations.enum';
+import { OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
+import { normalizePermissions } from '@modules/organizations/permissions';
 import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
-import { IncidentType, TripStatus, UserRole } from '@common/enums';
+import { IncidentType, Permission, TripStatus, UserRole } from '@common/enums';
 import {
   assertCanSeed,
   mkSupervision,
   assertNoForeignMembers,
+  assertNoForeignReviews,
+  assertUsernamesFree,
+  syncSeedIndexes,
   bootstrap,
   fallbackLocation,
   findSeededScope,
@@ -61,6 +67,17 @@ const CONFIG = {
 // Also finds trips that older, random-id runs left behind
 const SEEDED_TRIP_CODE = /^T-9\d{4}$/;
 
+// The first employee of each organization sees every driver; the others only the drivers assigned to them,
+// so both kinds of DriverScope can be tested. Implied permissions are added by normalizePermissions.
+const { DRIVERS_VIEW, TRIPS_VIEW, TRIPS_MANAGE, EVALUATIONS_MANAGE, INCIDENTS_MANAGE } = Permission;
+const INSTRUCTOR_PERMISSIONS: Permission[][] = [
+  [DRIVERS_VIEW, TRIPS_MANAGE, EVALUATIONS_MANAGE],
+  [TRIPS_VIEW, EVALUATIONS_MANAGE],
+];
+const ANALYST_PERMISSIONS: Permission[][] = [[DRIVERS_VIEW, TRIPS_MANAGE, INCIDENTS_MANAGE], [TRIPS_VIEW]];
+const permissionsFor = (sets: Permission[][], i: number, type: OrganizationTypes) =>
+  normalizePermissions(sets[Math.min(i, sets.length - 1)], type);
+
 const mkVehicle = () => `${faker.vehicle.manufacturer()} ${faker.vehicle.model()} (${faker.vehicle.vrm()})`;
 
 // ---------------------------------------------------------------------------
@@ -76,16 +93,26 @@ function buildPlan(passwordHash: string) {
   // ---------------- Users ----------------
   const instructors = Array.from({ length: CONFIG.instructors }, (_, i) => {
     const email = `instructor${i + 1}@${CONFIG.emailDomain}`;
-    return mkUser(UserRole.DRIVER_INSTRUCTOR, email.split('@')[0], email, school._id, passwordHash);
+    return mkUser(
+      UserRole.DRIVER_INSTRUCTOR,
+      email.split('@')[0],
+      email,
+      school._id,
+      passwordHash,
+      permissionsFor(INSTRUCTOR_PERMISSIONS, i, OrganizationTypes.DRIVING_SCHOOL),
+    );
   });
   const analysts = Array.from({ length: CONFIG.analysts }, (_, i) => {
     const email = `analyst${i + 1}@${CONFIG.emailDomain}`;
-    return mkUser(UserRole.FLEET_ANALYST, email.split('@')[0], email, fleet._id, passwordHash);
+    return mkUser(
+      UserRole.FLEET_ANALYST,
+      email.split('@')[0],
+      email,
+      fleet._id,
+      passwordHash,
+      permissionsFor(ANALYST_PERMISSIONS, i, OrganizationTypes.FLEET_COMPANY),
+    );
   });
-  // Kept as before: the first instructor owns the school and the first analyst the fleet company
-  // (OWNER_ROLES would make them a school administrator and a fleet manager; the integrity check warns about it)
-  school.organizationOwner = instructors[0]._id;
-  fleet.organizationOwner = analysts[0]._id;
 
   // half the drivers are learners (driving school, taught by an instructor), half are employees (fleet,
   // supervised by an analyst). Each supervisor is from the driver's own organization.
@@ -106,7 +133,8 @@ function buildPlan(passwordHash: string) {
     const supervisor = isLearner
       ? faker.helpers.arrayElement(instructors)
       : analysts[fleetDriverCount++ % analysts.length];
-    supervisions.push(mkSupervision(supervisor, driver));
+    // a learner has exactly one instructor (exclusive); a fleet driver may have several managers
+    supervisions.push(mkSupervision(supervisor, driver, isLearner));
     return driver;
   });
 
@@ -191,8 +219,27 @@ function buildPlan(passwordHash: string) {
     });
   }
 
+  // ---------------- Owners ----------------
+  // Created last, so the faker sequence above (names, trips, scores) stays the same as before.
+  // The roles createOrganization gives: school_administrator for the school, fleet_manager for the fleet.
+  const owners = [
+    // "seed-" prefix: seed-organizations.ts already has school-owner / fleet-owner, and usernames are global
+    { organization: school, username: 'seed-school-owner' },
+    { organization: fleet, username: 'seed-fleet-owner' },
+  ].map(({ organization, username }) => {
+    const owner = mkUser(
+      OWNER_ROLES[organization.organizationType],
+      username,
+      `${username}@${CONFIG.emailDomain}`,
+      organization._id,
+      passwordHash,
+    );
+    organization.organizationOwner = owner._id;
+    return owner;
+  });
+
   const organizations = [school, fleet];
-  const users = [...analysts, ...drivers];
+  const users = [...owners, ...analysts, ...drivers];
   const scope: SeedScope = {
     users: [...users, ...instructors].map((user) => user._id),
     organizations: organizations.map((organization) => organization._id),
@@ -224,6 +271,9 @@ async function seed() {
     });
     assertCanSeed(existing, fresh);
     await assertNoForeignMembers(models, existing);
+    await assertNoForeignReviews(models, existing);
+    await assertUsernamesFree(models, [...plan.users, ...plan.instructors], existing);
+    await syncSeedIndexes(models); // outside the transaction: index changes can't run inside one
 
     const { removed } = await runSeedTransaction(context, { fresh, existing, seeded: plan.scope }, async () => {
       // organizations, then users, then supervisions, then owners
@@ -244,7 +294,10 @@ async function seed() {
       incidents: plan.incidents.length,
     });
     console.log('Every seeded reference checked: no orphans.');
-    console.log(`Login with any *@${CONFIG.emailDomain} account / ${CONFIG.defaultPassword}`);
+    // Login is by username, not email
+    console.log(
+      `Login with a username (seed-school-owner, seed-fleet-owner, instructor1, analyst1, driver1, ...) / ${CONFIG.defaultPassword}`,
+    );
   } finally {
     await context.app.close();
   }

@@ -19,5 +19,12 @@ export class Supervision {
 
 export const SupervisionSchema = SchemaFactory.createForClass(Supervision);
 
+SupervisionSchema.index(
+  { driver: 1 },
+  {
+    name: 'driver_exclusive_unique', // not the auto name driver_1, which the old non-unique index already uses
+    unique: true,
+    partialFilterExpression: { exclusive: true },
+  },
+);
 SupervisionSchema.index({ supervisor: 1, driver: 1 }, { unique: true });
-SupervisionSchema.index({ driver: 1 }, { unique: true, partialFilterExpression: { exclusive: true } });

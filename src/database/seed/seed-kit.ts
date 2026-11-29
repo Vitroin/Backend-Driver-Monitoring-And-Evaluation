@@ -19,7 +19,7 @@ import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Faker, en, faker } from '@faker-js/faker';
 import { Model, Types } from 'mongoose';
-import { IncidentSeverity, Language, UserGender, UserRole, UserStatus } from '@common/enums';
+import { IncidentSeverity, Language, Permission, UserGender, UserRole, UserStatus } from '@common/enums';
 import { User } from '@modules/users/user.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { OrganizationTypes } from '@modules/organizations/organizations.enum';
@@ -156,6 +156,8 @@ export interface SeedUser {
   mustChangePassword: boolean;
   organization: Types.ObjectId;
   role: UserRole;
+  // Employees only, already normalized (implied ones included); owners, drivers and the admin keep []
+  permissions: Permission[];
 }
 
 /** A user whose id comes from their email, in the organization whose (already worked out) id is given. */
@@ -165,6 +167,7 @@ export function mkUser(
   email: string,
   organization: Types.ObjectId,
   passwordHash: string,
+  permissions: Permission[] = [],
 ): SeedUser {
   // Same faker calls in the same order as the earlier seeds, so the seeded people keep their names
   const sex = faker.person.sexType(); // 'male' | 'female'
@@ -181,6 +184,7 @@ export function mkUser(
     mustChangePassword: false,
     organization,
     role,
+    permissions,
   };
 }
 
@@ -203,22 +207,27 @@ export interface SeedSupervision {
   organization: Types.ObjectId;
   supervisor: Types.ObjectId;
   driver: Types.ObjectId;
+  exclusive: boolean;
 }
 
 /**
  * A driver assigned to a supervisor (instructor / fleet analyst / insurance analyst) of the driver's organization,
  * the way SupervisionService.assign does. The id comes from the pair, which the unique index allows only once.
+ * `exclusive` is true in driving schools (one instructor per trainee) and false in fleets (several managers).
  */
-export const mkSupervision = (supervisor: SeedUser, driver: SeedUser): SeedSupervision => ({
+export const mkSupervision = (supervisor: SeedUser, driver: SeedUser, exclusive = false): SeedSupervision => ({
   _id: seededId(`supervision:${supervisor.email}:${driver.email}`),
   organization: driver.organization,
   supervisor: supervisor._id,
   driver: driver._id,
+  exclusive,
 });
 
 /** Shares drivers out between supervisors in turn, so each supervisor gets some. */
-export const assignInTurn = (supervisors: SeedUser[], drivers: SeedUser[]): SeedSupervision[] =>
-  supervisors.length ? drivers.map((driver, i) => mkSupervision(supervisors[i % supervisors.length], driver)) : [];
+export const assignInTurn = (supervisors: SeedUser[], drivers: SeedUser[], exclusive = false): SeedSupervision[] =>
+  supervisors.length
+    ? drivers.map((driver, i) => mkSupervision(supervisors[i % supervisors.length], driver, exclusive))
+    : [];
 
 // ---------------------------------------------------------------------------
 // What a seed owns
@@ -280,7 +289,13 @@ export async function findSeededScope(
   const trips = (await models.trip.distinct('_id', { $or: tripFilters })) as Types.ObjectId[];
 
   const incidents = (await models.incident.distinct('_id', {
-    $or: [{ _id: { $in: planned.incidents } }, { trip: { $in: trips } }, { driver: { $in: users } }],
+    $or: [
+      { _id: { $in: planned.incidents } },
+      { trip: { $in: trips } },
+      { driver: { $in: users } },
+      // also by organization, so --fresh never leaves an incident pointing at a removed organization
+      { organization: { $in: organizations } },
+    ],
   })) as Types.ObjectId[];
 
   return { users, organizations, trips, incidents };
@@ -315,6 +330,54 @@ export async function assertNoForeignMembers(models: SeedModels, scope: SeedScop
     `${foreign.length} non-seeded user(s) belong to seeded organizations (listed above). ` +
       'Move them to another organization, or remove them, before replacing the seeded data.',
   );
+}
+
+/**
+ * A non-seeded incident reviewed by a seeded user would point at nobody once --fresh removes that user.
+ * Like assertNoForeignMembers: the seed stops and says which, instead of rewriting real reviews.
+ */
+export async function assertNoForeignReviews(models: SeedModels, scope: SeedScope) {
+  const foreign = await models.incident
+    .find(
+      { 'review.reviewer': { $in: scope.users }, _id: { $nin: scope.incidents } },
+      { trip: 1, 'review.reviewer': 1 },
+    )
+    .lean<{ _id: Types.ObjectId; trip: Types.ObjectId; review?: { reviewer: Types.ObjectId | null } }[]>();
+  if (foreign.length === 0) return;
+  console.table(
+    foreign.map((incident) => ({
+      incident: String(incident._id),
+      trip: String(incident.trip),
+      reviewer: String(incident.review?.reviewer),
+    })),
+  );
+  throw new Error(
+    `${foreign.length} non-seeded incident(s) were reviewed by seeded users (listed above). ` +
+      'Reset or remove those reviews before replacing the seeded data.',
+  );
+}
+
+/**
+ * Usernames are unique across every account. A planned username already taken by a user outside this seed
+ * (another seed's, or a real account) would fail the insert with E11000, so stop first and say which.
+ * Users in `scope` don't count as taken: a --fresh run replaces them.
+ */
+export async function assertUsernamesFree(models: SeedModels, users: SeedUser[], scope: SeedScope) {
+  const taken = await models.user
+    .find({ username: { $in: users.map((user) => user.username) }, _id: { $nin: scope.users } }, { username: 1, email: 1 })
+    .lean();
+  if (taken.length === 0) return;
+  console.table(taken.map((user) => ({ username: user.username, email: user.email })));
+  throw new Error(`${taken.length} seeded username(s) already belong to other accounts (listed above).`);
+}
+
+/**
+ * Brings the supervisions indexes in line with the schema: drops the old non-unique driver_1 index and
+ * creates the unique partial one (one instructor per trainee). Index changes can't run inside a
+ * transaction, so seeds call this before runSeedTransaction.
+ */
+export async function syncSeedIndexes(models: SeedModels) {
+  await models.supervision.syncIndexes();
 }
 
 /**

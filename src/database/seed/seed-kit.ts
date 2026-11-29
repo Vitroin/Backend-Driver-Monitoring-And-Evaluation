@@ -177,7 +177,7 @@ export function mkUser(
     fullName: `${faker.person.firstName(sex)} ${faker.person.lastName()}`,
     email,
     passwordHash,
-    gender: sex === 'male' ? UserGender.MALE : UserGender.FEMALE, // the enum values are uppercase
+    gender: sex === 'male' ? UserGender.MALE : UserGender.FEMALE, // the enum values are lowercase
     age: faker.number.int({ min: 18, max: 60 }),
     language: faker.helpers.arrayElement([Language.ENGLISH, Language.ARABIC]),
     status: UserStatus.ACTIVE,

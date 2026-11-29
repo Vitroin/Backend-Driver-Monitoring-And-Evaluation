@@ -94,6 +94,22 @@ export class UsersService {
     });
   }
 
+  /**
+   * The organization's users with one of these roles, by name. Without `includeInactive`, deactivated accounts
+   * are left out (they can't be picked as an instructor, for example).
+   */
+  findInOrganization(organizationId: Types.ObjectId, roles: UserRole[], { includeInactive = true } = {}) {
+    return this.usersRepository.find(
+      {
+        organization: organizationId,
+        role: { $in: roles },
+        ...(!includeInactive && { status: { $ne: UserStatus.INACTIVE } }),
+      },
+      { fullName: 1, email: 1, status: 1, createdAt: 1 },
+      { sort: { fullName: 1 } },
+    );
+  }
+
   findDriverInOrganization(driverId: string, organizationId: string) {
     return this.usersRepository.findOne({ _id: driverId, organization: organizationId, role: UserRole.DRIVER });
   }

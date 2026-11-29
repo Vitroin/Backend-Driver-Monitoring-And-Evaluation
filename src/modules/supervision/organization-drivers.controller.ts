@@ -2,7 +2,7 @@ import { BaseResponseSchema, CurrentUser } from '@common';
 import { RequiredPermissions } from '@common/decorators/require-permissions.decorator';
 import { Permission } from '@common/enums';
 import { PermissionsGuard } from '@modules/auth/guards/permissions.guard';
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { registerDriverSchema, type RegisterDriverDto } from './register-driver.dto';
@@ -17,6 +17,18 @@ import { SupervisionService } from './supervision.service';
 @Controller('organizations/me/drivers')
 export class OrganizationDriversController {
   constructor(private readonly supervisionService: SupervisionService) {}
+
+  @ApiOperation({
+    summary: "The logged-in user's organization's drivers (trainees), by name",
+    description: 'Driving schools: each trainee with their one instructor (or null). Fleets: each driver with their managers.',
+  })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 403, description: 'Needs DRIVERS_MANAGE; insurance companies have no driver registry' })
+  @Get()
+  list(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {
+    if (!organizationId) throw new NotFoundException('Organization not found');
+    return this.supervisionService.listDrivers(organizationId);
+  }
 
   @ApiOperation({ summary: 'Register a driver (trainee) in the logged-in user\'s organization and email a setup link' })
   @ApiResponse({ status: 201, standardSchema: BaseResponseSchema() })

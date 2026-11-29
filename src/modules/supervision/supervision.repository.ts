@@ -33,6 +33,18 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
       .exec();
   }
 
+  /** The supervisions of these drivers in the organization, each with its supervisor's name. */
+  findForDrivers(organization: Types.ObjectId, drivers: Types.ObjectId[]) {
+    return this.model
+      .find({ organization, driver: { $in: drivers } }, { driver: 1, supervisor: 1, exclusive: 1 })
+      .populate<{ supervisor: { _id: Types.ObjectId; fullName: string } | null }>({
+        path: 'supervisor',
+        select: 'fullName',
+      })
+      .lean()
+      .exec();
+  }
+
   unassign(organization: Types.ObjectId, driver: Types.ObjectId, supervisor?: Types.ObjectId) {
     return this.model.deleteMany({ organization, driver, ...(supervisor && { supervisor }) }).exec();
   }

@@ -11,6 +11,7 @@ import {
 import { mongo, Types } from 'mongoose';
 import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
+import { UserRole } from '@common/enums';
 import type { RegisterDriverDto } from './register-driver.dto';
 
 @Injectable()
@@ -99,6 +100,69 @@ export class SupervisionService {
         status: driver.status,
         instructor: instructor ? { _id: instructor._id, name: instructor.fullName } : null,
       },
+    };
+  }
+
+  /**
+   * The organization's driver registry (trainees in a driving school), by name. A driving school gives each
+   * trainee's one instructor; a fleet the managers each driver is assigned to.
+   */
+  async listDrivers(organizationId: Types.ObjectId) {
+    const organization = await this.organizationsService.findById(organizationId.toString());
+    if (!organization) throw new NotFoundException('Organization not found');
+    if (organization.organizationType === OrganizationTypes.INSURANCE_COMPANY) {
+      throw new ForbiddenException('Insurance companies have no driver registry');
+    }
+
+    const drivers = await this.usersService.findInOrganization(organization._id, [UserRole.DRIVER]);
+    const supervisions = await this.supervisionsRepository.findForDrivers(
+      organization._id,
+      drivers.map((driver) => driver._id),
+    );
+
+    // Drivers by id → their supervisors, skipping any whose supervisor account is gone
+    const supervisorsOf = new Map<string, { _id: Types.ObjectId; name: string }[]>();
+    for (const { driver, supervisor } of supervisions) {
+      if (!supervisor) continue;
+      const list = supervisorsOf.get(driver.toString()) ?? [];
+      list.push({ _id: supervisor._id, name: supervisor.fullName });
+      supervisorsOf.set(driver.toString(), list);
+    }
+
+    const isSchool = organization.organizationType === OrganizationTypes.DRIVING_SCHOOL;
+    return {
+      message: 'Drivers',
+      data: drivers.map((driver) => {
+        const supervisors = supervisorsOf.get(driver._id.toString()) ?? [];
+        return {
+          _id: driver._id,
+          name: driver.fullName,
+          email: driver.email,
+          status: driver.status,
+          instructor: isSchool ? (supervisors[0] ?? null) : null, // driving schools: exactly one, or none yet
+          managers: isSchool ? [] : supervisors, // fleets: any number
+          createdAt: driver.get('createdAt') as Date,
+        };
+      }),
+    };
+  }
+
+  /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
+  async listInstructors(organizationId: Types.ObjectId) {
+    const organization = await this.organizationsService.findById(organizationId.toString());
+    if (!organization) throw new NotFoundException('Organization not found');
+    if (organization.organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
+      throw new ForbiddenException('Only driving schools have instructors');
+    }
+
+    const instructors = await this.usersService.findInOrganization(
+      organization._id,
+      [EMPLOYEE_ROLES[OrganizationTypes.DRIVING_SCHOOL]],
+      { includeInactive: false },
+    );
+    return {
+      message: 'Instructors',
+      data: instructors.map((instructor) => ({ _id: instructor._id, name: instructor.fullName })),
     };
   }
 

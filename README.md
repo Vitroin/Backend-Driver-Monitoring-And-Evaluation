@@ -27,29 +27,32 @@ The API is built with **NestJS 12 on Fastify**, stores data in **MongoDB**, and 
 | --- | --- |
 | **Driver main dashboard** | Totals (trips, distance, driving time), last trip score compared with the recent average, the 6 most recent trips, and the 5 incidents that cost the most points in the last 60 days |
 | **Trips list** | The driver's trips with filters (status, event type, date range) and pagination, each with its incidents |
-| **Trip report** | Overall stats, header, statistics, detected events, incident counts per type, points lost per type, and speed, acceleration and steering graphs |
+| **Trip report** | Trip statistics (start, vehicle, driver, duration, distance, speeds, events, score, risk), incident count and points lost per type, and speed, acceleration and steering telemetry |
 | **Trip map** | The GPS route coloured by speed against the limit (within, near, over, unknown), incident markers, and a timeline split into *driving actions* and *driver states* |
 | **My progress** | Recent average, change since the first trips, long-term average, best trip, score history graph, where points are lost, event mix |
 | **PDF report** | A driver performance report in **English or Arabic (RTL)** |
 | **Coaching** | Coaching tips, what went well, what to improve and recommendations, proxied from the FastAPI AI service |
 | **Notifications** | Notifications stored per user, read through a Socket.IO gateway (list, unread, mark as read) |
-| **Organizations** | Driving schools, fleet companies and insurance companies, each with an owner and employees |
-| **Accounts** | Invitation-only onboarding, login, token refresh, logout, logout everywhere, password reset by email OTP, forced password change |
+| **Organizations** | Driving schools, fleet companies and insurance companies, each with an owner and employees. Owners invite employees with a chosen set of permissions, register drivers (trainees), assign them to instructors or analysts, and edit organization settings (pass threshold, speed limit). |
+| **Event review** | Staff confirm a detected event or dismiss it as a false detection; the trip is re-scored |
+| **Accounts** | Invitation-only onboarding (the invitation email includes the username), login, token refresh, logout, logout everywhere, password reset by email OTP, forced password change, deactivate / reactivate a user |
+
+> The frontend covers all three verticals (school, fleet, insurance). The backend is built out for **driving schools** first; fleet and insurance share the same models, roles and permission system but have fewer dedicated features so far. Insurance staff are never offered `trips_view`, so they never see trips.
 
 ### Roles
 
-Each user has one role. The role an owner or employee gets depends on the organization type (`OWNER_ROLES` / `EMPLOYEE_ROLES` in `src/modules/organizations/organizations.enum.ts`).
+Each user has one role. The role an owner or employee gets depends on the organization type (`OWNER_ROLES` / `EMPLOYEE_ROLES` in `src/modules/organizations/organizations.enum.ts`). What an organization member may **do** is decided by **permissions** (see [3.5](#35-permissions-and-driver-scope)), not by the role name alone.
 
 | Role | Belongs to | State today |
 | --- | --- | --- |
-| `super_admin` | — | Invites users, creates organizations, revokes sessions. **Passes every role check.** |
-| `driver` | Driving school (learner) or fleet company | Main user of the dashboards, map, reports and coaching |
-| `driver_instructor` | Driving school (employee) | Has a `drivingStudents` list (Mongoose discriminator). Can open their organization's trip maps. No dedicated endpoints yet. |
-| `school_administrator` | Driving school (owner) | Assigned on organization creation. Marked *Future Work*; no endpoints. |
-| `fleet_analyst` | Fleet company (employee) | Can open their organization's trip maps. No dedicated dashboards yet. |
-| `fleet_manager` | Fleet company (owner) | *Future Work* |
-| `insurance_analyst` | Insurance company (employee) | Can open their organization's trip maps. No dedicated dashboards yet. |
-| `insurance_manager` | Insurance company (owner) | *Future Work* |
+| `super_admin` | — | Invites users, creates organizations, deactivates users, revokes sessions. **Passes every role check** (kept on purpose for testing; to be removed before release). Has no organization, so it sees no drivers through the driver scope. |
+| `driver` | Driving school (trainee) or fleet company | Main user of the dashboards, map, reports and coaching. Sees only their own data. |
+| `driver_instructor` | Driving school (employee) | Holds the permissions the owner granted. Sees their assigned trainees, or the whole school with `drivers_view`. Can open trip maps and review events (`evaluations_manage`). |
+| `school_administrator` | Driving school (owner) | Holds every permission a driving school offers. Invites instructors, registers trainees, assigns instructors, edits settings. |
+| `fleet_analyst` | Fleet company (employee) | Same model as an instructor; reviews events with `incidents_manage`. |
+| `fleet_manager` | Fleet company (owner) | Holds every permission a fleet offers. |
+| `insurance_analyst` | Insurance company (employee) | No trip access (`trips_view` is not offered to insurers). |
+| `insurance_manager` | Insurance company (owner) | Holds every permission an insurer offers; can invite analysts. |
 
 ---
 
@@ -124,8 +127,8 @@ flowchart TB
     Feat --> Auth["Auth<br/>tokens, OTP, guards"]
     Feat --> Users
     Feat --> Orgs[Organizations]
-    Feat --> Instr[Instructors]
-    Feat --> Trips["Trips + Trip map"]
+    Feat --> Sup["Supervision<br/>driver registry, assignments, DriverScope"]
+    Feat --> Trips["Trips + Trip map<br/>+ event review"]
     Feat --> Inc[Incidents]
     Feat --> Notif["Notifications<br/>Socket.IO"]
     Feat --> Rep["Reports<br/>PDF"]
@@ -139,6 +142,8 @@ flowchart TB
    - `ThrottlerGuard` allows 60 requests per minute per client IP. Sensitive auth routes are limited to 5 per minute with `@Throttle`.
    - `AuthenticationGuard` checks the Bearer JWT, the Redis blocklist, the user's security stamp, that the account is active, and that no password change is pending. Routes marked `@Public()` skip it.
    - `RolesGuard` applies `@AllowedRoles([...])`. Super admins always pass. A user with the wrong role gets **404**, not 403, so the route's existence is not revealed.
+   - `PermissionsGuard` (per controller, `@UseGuards(PermissionsGuard)`) applies `@RequiredPermissions([...])`. The user must hold **all** listed permissions, otherwise **403**.
+   - Data-level access (which drivers, trips and events a user may see) is decided in the services by `DriverScopeService` (see [3.5](#35-permissions-and-driver-scope)).
 3. The **validation pipe** checks `@Body / @Query / @Param({ schema })` against Zod schemas.
 4. **Controller → Service → Repository → Mongoose model.** Each repository extends the generic `BaseRepository<T>`.
 5. Most routes return `{ message, data }`. Some older routes return `{ success, data }` (see [Tech debt](#tech-debt-and-cleanup)).
@@ -152,19 +157,20 @@ src/
 ├── config/                    # env loading (registerAs namespaces), ConfigNames enum, Zod env schema
 ├── core/                      # cross-cutting: mail queue + worker, Swagger setup, throttler, validation pipe
 ├── infrastructure/            # MongoDB, Redis cache (CacheService), BullMQ connection
-├── common/                    # decorators (@Public, @AllowedRoles, @CurrentUser, @CurrentSession),
+├── common/                    # decorators (@Public, @AllowedRoles, @RequiredPermissions, @CurrentUser, @CurrentSession),
 │                              # enums, Zod field schemas, BaseRepository, response interfaces, helpers
 ├── shared/                    # TransactionService (Mongo transactions), interceptors/filters (not registered yet)
 ├── database/
 │   ├── scripts/               # seed.ts, seed-organizations.ts, seed-incidents.ts, seed-super-admin.ts, verify-seed.ts
 │   └── seed/                  # seed-kit.ts (shared seed steps), integrity.ts (reference checks)
 └── modules/
-    ├── auth/                  # controller, service, guards, hashing, otp, token/{access,refresh,one-time,jwt}
-    ├── users/                 # User model, self-service endpoints
-    ├── organizations/         # Organization model, create org + invite owner/employee
-    ├── instructors/           # Instructor discriminator (drivingStudents)
-    ├── trips/                 # Trip + TripRoutePoint models, dashboards, trip map, scoring helpers
-    ├── incidents/             # Incident model, GET /incidents/overview, types in incidents.types.ts
+    ├── auth/                  # controller, service, guards (authentication, roles, permissions), hashing, otp, token/{access,refresh,one-time,jwt}
+    ├── users/                 # User model (role, permissions), self-service endpoints, dto/
+    ├── organizations/         # Organization model + settings, create org, invite employee, permissions.ts
+    ├── supervision/           # Supervision model, driver registry, instructor picker, assign/unassign, DriverScope
+    ├── trips/                 # Trip model, driver dashboards, event review, helpers/ (access, scoring, events),
+    │                          # trip-map/ (TripRoutePoint model, route maths, map service + controller)
+    ├── incidents/             # Incident model (+ review), GET /incidents/overview, types in incidents.types.ts
     ├── notifications/         # Notification model, Socket.IO gateway
     ├── reports/               # PDF generation (EN / AR)
     └── fast-api/              # proxy to the FastAPI AI service (helpers/getFetch.ts; paths in common/constant/fastApi.ts)
@@ -183,7 +189,8 @@ Path aliases (see `tsconfig.paths.json`): `@modules`, `@common`, `@shared`, `@co
 - `startedAt` holds the planned start while the trip is `planned`, and the actual start once recording begins.
 - Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
 - Each trip copies `organization` from its driver, so an organization's trips can be listed with one query.
-- **Score** = 100 − the sum of `pointsDeducted` of the trip's counted incidents. *This rule is documented on the model, but no code computes it yet.*
+- **Score** = 100 − the sum of `pointsDeducted` of the trip's counted incidents (floored at 0). Incidents dismissed as `false_positive` do not count. *The score is recomputed when an event is reviewed; nothing computes it when a trip is first processed yet.*
+- `eventsCount` counts only the incidents that still count toward the score.
 - **Risk** (SRS §8.5) is a virtual derived from the score: **≥ 85 low**, **65–84 medium**, **< 65 high**.
 - **Long-term score** (SRS §8.4) is the mean of trip scores weighted by `duration × exp(−age / 30 days)`. It is implemented as `longTermScore()` in `trips/trip-scoring.ts` but **not used yet**: the progress endpoints and the PDF use a plain `$avg`.
 - Motion signals for the graphs (`tripSpeeds`, `tripAccelerations`, `steeringWheelAngle`) are arrays stored on the trip document.
@@ -195,12 +202,14 @@ Path aliases (see `tsconfig.paths.json`): `@modules`, `@common`, `@shared`, `@co
 | `harsh_braking`, `harsh_acceleration`, `speeding`, `poor_lateral_control`, `unsafe_following_distance` | `driving_action` (what the vehicle did) |
 | `distraction`, `phone_usage`, `drowsiness`, `eye_closure` | `driver_state` (what the camera saw) |
 
-- Severity is `low`, `medium` or `high`.
+- Severity is stored and sent as a **number**: `1` low, `2` medium, `3` high (so it can be compared, e.g. `severity >= 2`).
+- Each incident copies `organization` from its trip, so an organization's incidents can be queried directly.
+- **Review:** every incident has `review: { status, reviewer, comment, reviewedAt }`. `status` starts as `pending`; staff set it to `confirmed` or `false_positive` with `PATCH /events/:id/review`. A `false_positive` is left out of the score, `eventsCount`, `/incidents/overview` and the trip's incident analysis.
 - `pointsDeducted` is stored as a positive number; the UI shows it as negative.
 - `location` (WGS84) is `null` when no GPS fix was recorded. Such an incident still appears on the timeline, but not on the map.
 - `speedKmh` is nullable. `clipUrl` / `clipPublicId` point to a short Cloudinary clip (intended to be deleted after 90 days).
 - Each incident copies `driver` from its trip, so a driver's incidents can be queried directly.
-- **One endpoint for every incident widget:** `GET /incidents/overview` returns the incidents that cost the most points (at most `limit`), plus `total` and per-type `byType` counts (`count`, `pointsLost`) for **all** incidents that match the same filters (`tripId`, `sinceDays`, `severity`). Both parts come from one `$facet` aggregation, so the list and the counts always describe the same set. Results are always limited to the logged-in driver.
+- **One endpoint for every incident widget:** `GET /incidents/overview` returns the incidents that cost the most points (at most `limit`), plus `total` and per-type `byType` counts (`count`, `pointsLost`) for **all** incidents that match the same filters (`tripId`, `sinceDays`, `severity`). Both parts come from one `$facet` aggregation, so the list and the counts always describe the same set. Results are always limited to the logged-in driver, and dismissed (`false_positive`) events are excluded.
 
 ### 3.3 Trip map
 
@@ -208,19 +217,58 @@ Path aliases (see `tsconfig.paths.json`): `@modules`, `@common`, `@shared`, `@co
 - **Speed limit source:** the limit recorded for that point (`route`), otherwise the trip-wide limit set when the trip was planned (`trip`), otherwise `null`.
 - **Segments:** runs of consecutive points with the same category, returned as index ranges so the client draws one polyline per colour.
 - **Downsampling:** about `maxPoints` points are returned (default 2,000, maximum 10,000). Points where the colour changes are always kept. Points are streamed from a Mongo cursor, so a long trip is never fully in memory.
-- **Visibility** (`trip-access.ts`):
-  - Super admins can see every trip.
+- **Visibility** (the same rule for the trip map, trip statistics, telemetry, incident analysis and event review):
   - A driver can see only their own trips.
-  - Staff can see trips of their organization(s).
+  - Staff need the `trips_view` permission **and** the trip's driver must be in their [driver scope](#35-permissions-and-driver-scope).
+  - The super admin has no organization, so the driver scope gives them nothing.
   - Anyone else gets the same 404 as for a missing trip, so trip ids cannot be probed.
 
 ### 3.4 Organizations and onboarding
 
 - There are three organization types: `driving_school`, `fleet_company` and `insurance_company`.
 - A super admin creates an organization and its owner **in one transaction**. The owner's role comes from `OWNER_ROLES`.
-- Employees invited into an organization get a role from `EMPLOYEE_ROLES`: instructor, fleet analyst or insurance analyst.
-- Users are **invitation-only**. An invited user is created with a random, unusable password and status `waiting_for_activation`, and is emailed a single-use activation link: `${APP_CLIENT_URL}/activate-account?token=…`, valid for 8 hours.
-- Usernames are generated from the email address: `jane.doe@mail.com` becomes `jane-doe-k3x9q` (a slug plus 5 random characters, retried if taken).
+- Employees invited into an organization get a role from `EMPLOYEE_ROLES`: instructor, fleet analyst or insurance analyst. A super admin can invite into any organization; an owner only into their own. The inviter chooses the employee's `permissions` and can never grant one they do not hold.
+- Owners (and staff with `drivers_manage`) **register drivers** in their organization (`POST /organizations/me/drivers`), optionally with an instructor (driving schools only). Insurance companies have no driver registry.
+- Users are **invitation-only**. An invited user is created with a random, unusable password and status `waiting_for_activation`, and is emailed a single-use activation link (`${APP_CLIENT_URL}/activate-account?token=…`, valid for 8 hours) together with their **username**.
+- Usernames are generated from the email address: `jane.doe@mail.com` becomes `jane-doe-k3x9q` (a slug plus 5 random characters, retried if taken). **Login is by username, on purpose:** an email is unique only within one organization, so one person can own accounts in several organizations.
+- **Settings** per organization: `passThreshold` (1–100, default 75: the score that meets the standard) and `speedLimitKmh` (5–120, default 40: copied onto trips planned from then on). Changed with `PATCH /organizations/me/settings` (`settings_manage`).
+- **Deactivation:** a super admin can deactivate a user (status `inactive`, security stamp rotated, all refresh tokens revoked, login blocked) and reactivate them later. A super admin cannot be deactivated, and cannot deactivate themselves.
+
+### 3.5 Permissions and driver scope
+
+**Permissions** (`Permission` enum, `src/modules/organizations/permissions.ts`):
+
+| Permission | Driving school | Fleet | Insurance | Implies |
+| --- | :-: | :-: | :-: | --- |
+| `drivers_view` | ✅ | ✅ | ✅ | |
+| `drivers_manage` | ✅ | ✅ | ✅ | `drivers_view` |
+| `trips_view` | ✅ | ✅ | — | |
+| `trips_manage` | ✅ | ✅ | — | `trips_view` |
+| `evaluations_manage` | ✅ | — | — | `trips_view` |
+| `incidents_manage` | — | ✅ | — | `trips_view` |
+| `claims_manage` | — | — | ✅ | |
+| `vehicles_manage` | ✅ | ✅ | — | |
+| `employees_manage` | ✅ | ✅ | ✅ | |
+| `settings_manage` | ✅ | ✅ | ✅ | |
+
+- **Owners** hold every permission their organization type offers. **Drivers** and the **super admin** hold none. **Employees** hold what is stored on their user (`User.permissions`).
+- When an employee is invited, `normalizePermissions()` drops what the organization type does not offer and adds what the kept permissions imply.
+
+**Supervision** (`supervisions` collection) links a driver to a supervisor (the organization's employee role) inside one organization:
+- **Driving school:** a trainee has **exactly one** instructor (`exclusive: true`, unique per driver). Assigning a new one replaces the old one.
+- **Fleet:** a driver can have **several** managers; assigning the same pair twice returns 409.
+- Only owners assign and unassign (`/supervisions`).
+
+**Driver scope** (`DriverScopeService.resolve`) decides which drivers' data a user sees:
+
+| Viewer | Scope |
+| --- | --- |
+| Driver | Only themselves |
+| Staff with `drivers_view` (and every owner) | Every driver in their organization |
+| Other staff | Only the drivers assigned to them through supervision |
+| Super admin, or a user without an organization | Nobody |
+
+`scopeMatch(scope)` turns a scope into a MongoDB filter, and `inScope(scope, row)` checks one trip or incident.
 
 ---
 
@@ -237,18 +285,22 @@ erDiagram
     USER ||--o{ INCIDENT : "driver, copied"
     USER ||--o{ REFRESH_TOKEN : sessions
     USER ||--o{ NOTIFICATION : receives
-    INSTRUCTOR }o--o{ USER : "drivingStudents"
+    ORGANIZATION ||--o{ SUPERVISION : contains
+    USER ||--o{ SUPERVISION : "supervisor"
+    USER ||--o{ SUPERVISION : "driver"
+    ORGANIZATION ||--o{ INCIDENT : "copied from trip"
 ```
 
 ### MongoDB collections
 
 | Collection | Model | Key fields | Indexes / notes |
 | --- | --- | --- | --- |
-| `users` | `User` (+ `Instructor` discriminator on `role`) | `username` (unique, lowercase), `fullName`, `email`, `passwordHash`, `securityStamp`, `role`, `status`, `organization` (one id), `mustChangePassword`, `language` (`en`/`ar`), `deletionRequestedAt`, `age`, `gender` (`MALE`/`FEMALE`, `UserGender` enum). Instructors also have `drivingStudents[]`. | unique `{email, organization}` |
-| `organizations` | `Organization` | `name`, `organizationType`, `organizationOwner` | unique `{name, organizationOwner}`, case-insensitive, only when an owner is set. Virtuals `organizationEmployees`, `organizationDrivers`. |
+| `users` | `User` | `username` (unique, lowercase), `fullName`, `email`, `passwordHash`, `securityStamp`, `role`, `permissions[]`, `status` (`active`/`inactive`/`waiting_for_activation`), `organization` (one id), `mustChangePassword`, `language` (`en`/`ar`), `deletionRequestedAt`, `age` (nullable), `gender` (`male`/`female`, nullable) | unique `{email, organization}` |
+| `organizations` | `Organization` | `name`, `organizationType`, `organizationOwner`, `settings: { passThreshold, speedLimitKmh }` | unique `{name, organizationOwner}`, case-insensitive, only when an owner is set. Virtuals `organizationEmployees`, `organizationDrivers` (both sorted by name). |
+| `supervisions` | `Supervision` | `organization`, `supervisor`, `driver`, `exclusive` | unique `{supervisor, driver}`; unique `{driver}` where `exclusive: true` (index `driver_exclusive_unique`) |
 | `trips` | `Trip` | `code` (e.g. `T-24013`, unique), `driver`, `organization`, `vehicle`, `status`, `startedAt`, `speedLimitKmh`, measurements, `score`, motion signal arrays | `{driver, startedAt:-1}`, `{organization, startedAt:-1}`. Virtuals `risk` and `incidents` (autopopulated). |
 | `triproutepoints` | `TripRoutePoint` | `trip`, `recordedAt`, `latitude`, `longitude`, `speedKmh`, `speedLimitKmh`, `headingDeg` | unique `{trip, recordedAt}`. A separate collection, because a 90-minute trip at 1 Hz is about 5,400 points. |
-| `incidents` | `Incident` | `trip`, `driver`, `type`, `severity`, `occurredAt`, `location`, `speedKmh`, `pointsDeducted`, `clipUrl`, `clipPublicId` | `{driver, occurredAt:-1}` |
+| `incidents` | `Incident` | `trip`, `driver`, `organization`, `type`, `severity` (1–3), `occurredAt`, `location`, `speedKmh`, `pointsDeducted`, `clipUrl`, `clipPublicId`, `review: { status, reviewer, comment, reviewedAt }` | `{driver, occurredAt:-1}`, `{organization, occurredAt:-1}` |
 | `refreshtokens` | `RefreshToken` | `_id` = session id (`sid`), `tokenHash` (unique), `userId`, `securityStamp`, `expiresAt` | TTL index on `expiresAt`, plus a daily cleanup cron at 03:00 |
 | `notifications` | `Notification` | `recipient`, `type` (`trip_report_ready`, `high_risk_event`, `system_update`), `trip`, `incident`, `params` (values for the localized message), `readAt` | `{recipient, createdAt:-1}`, `{recipient, readAt, createdAt:-1}` |
 
@@ -305,7 +357,9 @@ sequenceDiagram
 | A super admin changing their password needs an extra email OTP (two-step) | `auth.service.ts` |
 | Rate limiting: 60/min globally, 5/min on login, reset, invitation and password routes | `core.module.ts`, `auth.controller.ts` |
 | A forced password change blocks all routes until it is done | `authentication.guard.ts` |
-| Wrong role → 404, and a trip the user may not see → 404 | `roles.guard.ts`, `trip-map.service.ts` |
+| Wrong role → 404, and a trip the user may not see → 404 | `roles.guard.ts`, `trip-map.service.ts`, `trips.service.ts` |
+| Missing permission → 403; nobody can grant a permission they do not hold | `permissions.guard.ts`, `organizations.service.ts` |
+| Deactivating a user rotates their security stamp and revokes every refresh token in one transaction | `auth.service.ts` |
 | Strict Zod objects reject unknown fields | most DTOs (`z.strictObject`) |
 | Email jobs are deleted from Redis once sent, so OTPs and links do not linger | `mail.constant.ts` |
 
@@ -321,7 +375,8 @@ Legend for the Access column:
 - **Public**: no token needed.
 - **User**: any logged-in user.
 - A role name means only that role (super admins pass every role check).
-- ⚠️ marks a route that should not be public (see the roadmap).
+- A permission name in `code` (e.g. `drivers_manage`) means the user must hold it (owners hold all of their type's).
+- ⚠️ marks a route with a known access problem (see the roadmap).
 
 ### Auth — `/auth`
 
@@ -339,48 +394,63 @@ Legend for the Access column:
 | GET | `/auth/me` | User | The logged-in user |
 | POST | `/auth/invite` | `super_admin` | Invite a user with any role into any organization |
 | DELETE | `/auth/users/:id/sessions` | `super_admin` | Log a user out of every device |
+| PATCH | `/auth/users/:id/deactivate` | `super_admin` | Deactivate a user: logs them out everywhere and blocks login (400 on yourself, 404 for a super admin) |
+| PATCH | `/auth/users/:id/activate` | `super_admin` | Reactivate a deactivated user |
 
 ### Users — `/users`
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| PATCH | `/users/me/full-name` | User | Change the name shown to evaluators and in reports |
+| PATCH | `/users/change/full-name` | User | Change the name shown to evaluators and in reports |
 | POST | `/users/me/deletion-request` | User | Record a request to delete the account (the first date is kept) |
-| GET | `/users/me/organizations` | User | The organization id(s) of the logged-in user |
-| GET | `/users/getAllUsers?role=` | ⚠️ Public | List users, optionally filtered by role (not paginated) |
+| GET | `/users/me/organizations` | User | The organization id of the logged-in user (returned raw) |
+| GET | `/users/getAllUsers?role=` | `super_admin` | List users, optionally filtered by role (not paginated) |
 
 ### Organizations — `/organizations`
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| GET | `/organizations/getAllOrganizations` | ⚠️ Public | List organizations, sorted by name |
+| GET | `/organizations/getAllOrganizations` | `super_admin` | List organizations, sorted by name |
 | POST | `/organizations/createOrganization` | `super_admin` | Create an organization and invite its owner |
-| POST | `/organizations/:organizationId/inviteEmployee` | ⚠️ Public | Invite an employee. The role depends on the organization type. |
+| POST | `/organizations/:organizationId/employees` | `super_admin`, owners | Invite an employee with `permissions[]`. Owners only into their own organization (404 otherwise); 403 when granting more than you hold. The role depends on the organization type. |
+| GET | `/organizations/me` | User | The logged-in user's organization: id, name, type, settings |
+| PATCH | `/organizations/me/settings` | `settings_manage` | Set `passThreshold` and `speedLimitKmh` |
+| GET | `/organizations/me/drivers` | `drivers_manage` | The driver registry, by name: each driver with their instructor (schools) or managers (fleets). 403 for insurers. |
+| POST | `/organizations/me/drivers` | `drivers_manage` | Register a driver `{ name, email, instructorId? }` and email a setup link. 409 if the email is taken; 422 for a bad instructor or an instructor outside a driving school. |
+| GET | `/organizations/me/instructors` | `drivers_manage` | Active instructors a trainee can be assigned to (driving schools only) |
+
+### Supervision — `/supervisions`
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/supervisions` | owners | Assign `{ supervisorId, driverId }` in the owner's organization. Schools replace the trainee's instructor; fleets add a manager (409 if already assigned). |
+| DELETE | `/supervisions/:driverId?supervisorId=` | owners | Remove that supervisor's assignment, or all of the driver's assignments without `supervisorId` |
+
+### Event review — `/events`
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| PATCH | `/events/:id/review` | `evaluations_manage` **or** `incidents_manage` | Body `{ status: "confirmed" \| "false_positive", comment? }`. The event's trip must be visible to the reviewer (404 otherwise). The trip's `score` and `eventsCount` are recomputed in the same transaction. |
 
 ### Driver dashboards — `/trips`, `/incidents`
 
-All routes in this section need the `driver` role.
+All routes in this section need the `driver` role and always use the **logged-in driver** (no `:driverId` in the path).
 
 | Page | Method | Path | Returns |
 | --- | --- | --- | --- |
-| Main dashboard | GET | `/trips/me/totals` | Completed trips, distance, driving time, last trip score and its difference from the last-5 average |
-| Main dashboard | GET | `/trips/me/recent` | The 6 latest scored trips |
+| Main dashboard | GET | `/trips/totals` | Completed trips, distance, driving time, last trip score and its difference from the last-5 average |
 | Main dashboard | GET | `/incidents/overview?sinceDays=60&limit=5` | The 5 costliest incidents in the last 60 days (`data.incidents`) |
-| Trips list | GET | `/trips/filteredTrips/:driverId?status&eventType&from&to&page&limit` | Filtered, paginated trips (newest first) with their incidents |
-| Trip report | GET | `/trips/tripOverall/:tripId` | Duration, distance, speeds, events, score, risk |
-| Trip report | GET | `/trips/tripReportHeader/:tripId` | Start time, duration, vehicle, driver name |
-| Trip report | GET | `/trips/tripStatistics/:tripId` | Duration, distance, average and top speed, events |
-| Trip report | GET | `/trips/detectedEvents/:tripId` | Incidents: type, severity, time, points |
-| Trip report | GET | `/trips/incidentsCount/:tripId` | Count per incident type (0 for types that did not happen) |
-| Trip report | GET | `/trips/incidentAnalysis/:tripId` | Count and total points lost per type |
+| Trips list | GET | `/trips/filteredTrips?status&eventType&from&to&page&limit` | Filtered, paginated trips (newest first) with their incidents |
+| Trip report | GET | `/trips/tripStatistics/:tripId` | Start time, vehicle, driver name, duration, distance, average and top speed, events, score, risk |
+| Trip report | GET | `/trips/incidentAnalysis/:tripId` | Count and total points lost per type (0 for types that did not happen; dismissed events excluded) |
+| Trip report | GET | `/trips/:tripId/telemetry` | `speeds`, `accelerations` and `steerings` over time |
 | Trip report | GET | `/incidents/overview?tripId=:tripId&limit=5` | The trip's incidents, most points deducted first (`data.incidents`). Another driver's trip returns an empty result. |
-| Trip report | GET | `/trips/speedMotionGraph/:tripId` | Speed over time |
-| Trip report | GET | `/trips/accelerationMotionGraph/:tripId` | Acceleration over time |
-| Trip report | GET | `/trips/steeringMotionGraph/:tripId` | Steering wheel angle over time |
-| My progress | GET | `/trips/progressDetails/:driverId` | Recent average, change since start, long-term average, best trip |
-| My progress | GET | `/trips/progressGraph/:driverId` | Score history (date, score) |
+| My progress | GET | `/trips/progressDetails` | Recent average, change since start, long-term average, best trip |
+| My progress | GET | `/trips/progressGraph` | Score history (date, score) |
 | My progress | GET | `/incidents/overview?limit=1` | Where points are lost and the event mix: count and points lost per type, all time (`data.byType`) |
-| Car widget, major events | GET | `/incidents/overview?sinceDays=21&severity=medium,high&limit=5` | Major events of the last 3 weeks: counts per type (`data.byType`) and the costliest ones (`data.incidents`) |
+| Car widget, major events | GET | `/incidents/overview?sinceDays=21&severity=2,3&limit=5` | Major events of the last 3 weeks: counts per type (`data.byType`) and the costliest ones (`data.incidents`) |
+
+`tripStatistics`, `incidentAnalysis` and `telemetry` already check access with the [driver scope](#35-permissions-and-driver-scope), but the controller is still limited to the `driver` role, so staff cannot reach them yet.
 
 #### `GET /incidents/overview`
 
@@ -388,7 +458,7 @@ All routes in this section need the `driver` role.
 | --- | --- | --- | --- |
 | `tripId` | ObjectId | — | Only this trip's incidents |
 | `sinceDays` | integer 1–365 | all time | Only incidents from the last N days |
-| `severity` | comma-separated `low`, `medium`, `high` | all | e.g. `medium,high` |
+| `severity` | comma-separated `1` (low), `2` (medium), `3` (high) | all | e.g. `2,3` |
 | `limit` | integer 1–50 | `5` | How many incidents to return in `incidents`. `total` and `byType` always count **all** matching incidents. |
 
 ```json
@@ -396,7 +466,7 @@ All routes in this section need the `driver` role.
   "message": "Incidents",
   "data": {
     "incidents": [
-      { "id": "…", "tripId": "…", "type": "speeding", "severity": "high", "occurredAt": "2026-10-16T03:43:58.342Z",
+      { "id": "…", "tripId": "…", "type": "speeding", "severity": 3, "occurredAt": "2026-10-16T03:43:58.342Z",
         "location": { "latitude": 30.05, "longitude": 31.24 }, "speedKmh": 101, "clipUrl": null, "pointsDeducted": 13.9 }
     ],
     "total": 30,
@@ -409,7 +479,7 @@ All routes in this section need the `driver` role.
 
 ### Trip map — `/trips/:tripId/...`
 
-These routes are open to any logged-in user, with the visibility rules from [3.3](#33-trip-map).
+These routes are open to any logged-in user, with the visibility rules from [3.3](#33-trip-map): drivers see their own trips, staff with `trips_view` the trips of drivers in their scope.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -537,12 +607,13 @@ All seed scripts run through the Nest build (`nest build && node dist/...`), not
 bun run seed:super-admin <username> <email> <password> "<Full Name>"
 
 # 2. Demo data: one driving school + one fleet company, 2 instructors, 2 fleet analysts,
-#    8 drivers, 3–6 trips per driver, 0–8 incidents per trip
+#    8 drivers (half trainees, half fleet drivers) with supervisions, 3–6 trips per driver, 0–8 incidents per trip
 bun run seed           # add (refuses to start if the seeded data is already there)
 bun run seed:fresh     # replace the previously seeded data
 
-# 3. Organization test data: one organization of each type with owner, employees and drivers,
-#    then prints what the organization virtuals return next to the expected counts
+# 3. Organization test data: one organization of each type with owner, employees (with permissions),
+#    drivers and supervisions, then prints what the organization virtuals and supervisions return
+#    next to the expected counts
 bun run seed:organizations
 bun run seed:organizations:fresh
 
@@ -564,7 +635,13 @@ How the seeds work (shared steps in `src/database/seed/seed-kit.ts`):
 - **Production:** seeding refuses to run when `NODE_ENV=production`, except `seed:super-admin` and the read-only `seed:verify`.
 - `seed:verify` lists each broken reference with up to 5 sample ids and exits with code 1 if any are found.
 
-Seeded accounts use the username from their email (`driver1`, `instructor1`, `analyst1`, `school-owner`, `fleet-driver1`, …) and the password **`Password123!`**. Seeded genders are stored as `MALE` / `FEMALE`.
+Seeded accounts use the username from their email (`driver1`, `instructor1`, `analyst1`, `school-owner`, `fleet-driver1`, …) and the password **`Password123!`**.
+
+Supervision and permissions in the demo seed, so both kinds of driver scope can be tested:
+- Each trainee has exactly one instructor (exclusive); fleet drivers are shared out between the analysts in turn.
+- `instructor1`: `drivers_view`, `trips_manage`, `evaluations_manage` → sees **every** school driver. `instructor2`: `trips_view`, `evaluations_manage` → sees only **assigned** trainees.
+- `analyst1`: `drivers_view`, `trips_manage`, `incidents_manage` → sees every fleet driver. `analyst2`: `trips_view` → only assigned drivers.
+- The seeds also sync the `supervisions` indexes (dropping the old non-unique `driver_1` index), and `seed:verify` checks supervisions too.
 
 The seeds do **not** create GPS route points or motion signals. For seeded trips, the trip map route and the speed, acceleration and steering graphs are therefore empty. (`seed:incidents` places incidents on a trip's recorded route when it has one, otherwise near Cairo.)
 
@@ -589,17 +666,23 @@ The seeds do **not** create GPS route points or motion signals. For seeded trips
 
 ### Tests
 
-Unit tests exist for the token services, guards, OTP service, trip route maths (`trip-route.spec.ts`), trip visibility (`trip-access.spec.ts`) and the trip map service and controller. The other `*.spec.ts` files are Nest CLI placeholders.
+Unit tests exist for the token services, the authentication and roles guards and the OTP service. The other `*.spec.ts` files are Nest CLI placeholders. The trip map, route maths and trip access specs were removed when the trips module was reorganized, and nothing tests the supervision module, the permissions guard or event review yet.
+
+> `tsc --noEmit` reports errors only in out-of-date spec files (`token.service.spec.ts`, `one-time-token.service.spec.ts`: old import paths, `PASSWORD_RESET`). The application code type-checks cleanly.
 
 ### Docker
 
 The `Dockerfile` has three stages: Bun builds the app, Bun installs production dependencies only, and the result runs on `node:24-alpine` as a non-root user. It exposes port 3000 and runs `node dist/main.js`.
 
 ```bash
-docker compose up --build      # api + mongo:8 + redis:8-alpine, reads .env
+docker compose up --build      # api + mongo:8 (replica set rs0) + redis:8-alpine, reads .env
 ```
 
-> ⚠️ The `api` service's `DB_URL` already ends in `?replicaSet=rs0`, but the `mongo` service is still started **without** `--replSet`, so the API cannot connect inside Compose. Add `command: ["--replSet", "rs0"]` to the `mongo` service and run `rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})` once inside it.
+The `mongo` service starts with `--replSet rs0 --bind_ip_all` and keeps its data in the `mongo-data` volume. The replica set must be initiated **once** after the first start:
+
+```bash
+docker compose exec mongo mongosh --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})"
+```
 
 ---
 
@@ -625,20 +708,28 @@ docker compose up --build      # api + mongo:8 + redis:8-alpine, reads .env
 - [x] Forgot / reset password with HMAC-stored 6-digit OTPs (5 attempts, single use)
 - [x] Change password; super admins also need an email OTP
 - [x] Global authentication and role guards, `@Public()`, `@AllowedRoles()`, `@CurrentUser()`, `@CurrentSession()`
+- [x] Permission system: `Permission` enum, per-organization-type offer, implied permissions, `PermissionsGuard` + `@RequiredPermissions()`
+- [x] Deactivate / reactivate users (super admin); the username is included in the invitation email
 
-**Users, organizations, instructors**
-- [x] Update full name, request account deletion, list own organizations, list users by role
+**Users, organizations, supervision**
+- [x] Update full name, request account deletion, own organization, list users by role (super admin)
 - [x] Create an organization and invite its owner in one transaction (role from the organization type)
-- [x] Invite employees (role from the organization type)
-- [x] `Instructor` discriminator with `drivingStudents`; `InstructorsService.assignStudent()` (service only)
+- [x] Invite employees with permissions; owners only into their own organization and never beyond their own permissions
+- [x] Organization profile and settings (`passThreshold`, `speedLimitKmh`)
+- [x] Driver registry: list and register drivers, with an optional instructor; instructor picker
+- [x] Supervision: assign / unassign drivers to supervisors (one instructor per trainee, several managers per fleet driver)
+- [x] `DriverScope`: drivers see themselves, staff with `drivers_view` see the organization, other staff their assigned drivers
+- [x] `getAllUsers` and `getAllOrganizations` restricted to the super admin
 
 **Driver experience**
-- [x] Main dashboard: totals, last trip score difference, recent trips, most significant events
+- [x] Main dashboard: totals, last trip score difference, most significant events
 - [x] One incidents endpoint (`/incidents/overview`) for every incident widget: costliest incidents plus total and per-type counts for the same filters, in one query
 - [x] Trips list with status, event type and date filters and pagination
-- [x] Trip report: overall stats, header, statistics, detected events, counts, incident analysis, motion graphs
+- [x] Trip report: statistics, incident analysis, telemetry (speed, acceleration, steering)
+- [x] Driver routes use the logged-in user's id instead of a `:driverId` path parameter; trip routes check the driver scope
 - [x] My progress: recent average, change since start, long-term average, best trip, score graph, where points are lost, event mix
-- [x] Trip map: speed-coloured route, segments, downsampling that keeps colour changes, streamed points, incident markers, two-row timeline, visibility rules
+- [x] Trip map: speed-coloured route, segments, downsampling that keeps colour changes, streamed points, incident markers, two-row timeline, scope-based visibility
+- [x] Event review: confirm or dismiss as false positive, with the trip re-scored in the same transaction
 - [x] Driver performance report as a PDF in English and Arabic (RTL)
 - [x] Coaching endpoints proxied from the FastAPI service with a service token
 
@@ -648,25 +739,23 @@ docker compose up --build      # api + mongo:8 + redis:8-alpine, reads .env
 
 **Data and tests**
 - [x] Deterministic, transactional seed scripts (demo data, organizations, extra incidents, super admin) with reference checks before commit, and a read-only `seed:verify`
-- [x] Unit tests for the token services, guards, OTP, trip route maths, trip access and the trip map
+- [x] Seeds create supervisions and employees with different permission sets, and check them before commit
+- [x] Unit tests for the token services, guards and OTP
+- [x] `docker-compose.yml` starts MongoDB as a replica set
 
 ### What's left
 
 #### P0 — Broken or blocking
 
 - [ ] **Fix `.env.example`** so it matches the variables in [7.2](#72-environment-variables). Today, an `.env` copied from it fails startup validation.
-- [ ] **Run MongoDB as a replica set in `docker-compose.yml`.** The API's `DB_URL` already asks for `replicaSet=rs0`, but the `mongo` service is not started with `--replSet`, so the API cannot connect inside Compose (see [Docker](#docker)).
 - [ ] **Password reset with a validated OTP fails.** `POST /auth/reset-password/validate` *consumes* the OTP when it is correct, so the next `POST /auth/reset-password` with the same code returns "Invalid or expired OTP". Either make validation non-consuming, or have validation return a short-lived reset token that `reset-password` accepts.
-- [ ] **Finish making `User.organization` a single id.** The schema and `UsersFactory` now use one `ObjectId`, but `TripViewer` in `trip-access.ts` and `GET /users/me/organizations` still expect an array. This causes the 3 type errors from `tsc` (in `trip-map.controller.ts`). It also matters at runtime: `canViewTrip` calls `.some()` on it for staff, which fails on a single id.
-- [ ] **Existing users with lowercase gender.** `gender` is now the `UserGender` enum (`MALE` / `FEMALE`). Users stored with `male` / `female` fail validation the next time they are saved; run a one-off update on any database that has them (`seed:fresh` fixes seeded data).
-- [ ] **Make the test suite green**, then add a CI workflow (`.github/workflows/` is empty) that runs lint, `tsc --noEmit` and the tests.
+- [ ] **Existing data from before the latest enum changes.** `gender` is now lowercase (`male` / `female`), incident `severity` is a number (1–3), and incidents now require `organization`. Older documents fail validation the next time they are saved; migrate any database that has them (`seed:fresh` fixes seeded data).
+- [ ] **Make the test suite green** (fix the out-of-date token specs, restore trip map / route / access specs, add specs for supervision, permissions and event review), then add a CI workflow (`.github/workflows/` is empty) that runs lint, `tsc --noEmit` and the tests.
 
 #### P1 — Security gaps
 
-- [ ] `GET /users/getAllUsers` is `@Public()` and exposes every user's email, username, role and organization. Restrict it to `super_admin`.
-- [ ] `POST /organizations/:organizationId/inviteEmployee` is `@Public()`, so anyone can create accounts in any organization. Restrict it to `super_admin` and the organization's owner.
-- [ ] Decide whether `GET /organizations/getAllOrganizations` should be public.
-- [ ] **Trip routes do not check ownership.** Routes that take `:driverId` or `:tripId` in `TripsController` only check the `driver` role, so any driver can read another driver's trips and progress. Use the logged-in user's id, as `/incidents/overview` does, or reuse `canViewTrip()`, as the trip map does.
+- [ ] **Remove the super admin bypass in `RolesGuard` before release.** It is kept on purpose for testing today.
+- [ ] `GET /organizations/me` has no role or permission check; it is harmless (own organization only) but should be decided explicitly.
 - [ ] The `createNotification` socket event lets any client create notifications for any user. Notifications should only be created inside the server.
 - [ ] Enforce the OTP resend cooldown. `OTP_RESEND_COOLDOWN_SECONDS` is declared but never used.
 - [ ] Revoke the whole session when a used refresh token is presented again (replay detection). The Swagger text says this happens, but the code only rejects the token.
@@ -676,15 +765,15 @@ docker compose up --build      # api + mongo:8 + redis:8-alpine, reads .env
 #### P2 — Missing core features
 
 - [ ] **Trip ingestion API** for the in-vehicle unit and the AI service: plan a trip, start and stop recording, upload GPS points in batches (the unique `{trip, recordedAt}` index already prevents duplicates), upload motion signals and incidents, and set the trip status (`planned → … → completed | failed`). Secure it with a service token or device credentials.
-- [ ] **Trip processing.** Compute `durationSeconds`, `distanceKm`, average and top speed, `eventsCount` and `score` (100 − Σ `pointsDeducted`) when a trip is completed.
+- [ ] **Trip processing.** Compute `durationSeconds`, `distanceKm`, average and top speed, `eventsCount` and `score` when a trip is completed (event review already re-scores, using the same rule). Copy the organization's `settings.speedLimitKmh` onto newly planned trips, and use `passThreshold` in evaluations.
 - [ ] **Use the SRS §8.4 long-term score.** `longTermScore()` exists but the endpoints use a plain average.
 - [ ] **Notification events.** Emit `TRIP_COMPLETED_EVENT` (declared in `trip-events.ts` but never emitted or listened to) and create `trip_report_ready` and `high_risk_event` notifications for the driver and their instructor.
 - [ ] **Real-time push.** Join each socket to a per-user room and `emit` new notifications. The gateway only answers requests today.
 - [ ] **Cloudinary event clips.** Add the SDK, upload clips, store `clipUrl` and `clipPublicId`, and add a scheduled job that deletes clips after 90 days. The config is required at startup but no code uses it.
 - [ ] **Account deletion.** A request is recorded, but no admin endpoint or scheduled job deletes the account and its data.
-- [ ] **Instructor features.** `InstructorsController` is empty. Expose assigning and removing students, the instructor's student list, and dashboards for the students' trips. Open `/incidents/overview` to instructors and organization staff by working out, from the logged-in user, which drivers they may see (a driver: themselves; an instructor: `drivingStudents`; staff and owners: their organization's drivers), with an optional `driverId` checked against that list. Add the driver's name to each incident for those views.
-- [ ] **Fleet and insurance analyst dashboards** (organization-wide trip and incident views), and the manager and administrator roles (marked *Future Work*).
-- [ ] **User and organization administration:** resend an invitation (the activation link expires after 8 hours and nothing can resend it), deactivate or reactivate users, list an organization's members, expose `assignOrganizationOwner()`, and paginate `getAllUsers`.
+- [ ] **Staff dashboards on top of `DriverScope`.** Open `TripsController` (trip statistics, incident analysis, telemetry) and `/incidents/overview` to staff, using `scopeMatch()` with an optional `driverId` checked against the scope, and add the driver's name to each incident in those views. The query DTOs for `GET /trips`, `GET /drivers/:driverId/stats` and `GET /drivers/:driverId/score-history` already exist in `trips-query.dto.ts` but have no controller yet.
+- [ ] **Fleet and insurance features.** The register-driver body already accepts `vehicleId` and `fleet` (ignored today); vehicles (`vehicles_manage`) and claims (`claims_manage`) have no endpoints.
+- [ ] **User and organization administration:** resend an invitation (the activation link expires after 8 hours and nothing can resend it), list an organization's employees, edit an employee's permissions, expose `assignOrganizationOwner()`, and paginate `getAllUsers`.
 - [ ] An endpoint to change the user's `language`. It is stored and used by the in-vehicle unit's voice prompts, but nothing can update it.
 - [ ] **Privacy and data sharing between organizations.** The consent module was removed. The `ConsentScope` enum and `OrganizationsService.findAllExcept()` (the "share with" dropdown) are left over.
 - [ ] **FastAPI coaching with context.** Send the driver or trip to `/coach/*`. FastAPI's `/coach/recommendations` is still a placeholder, so the PDF shows "No recommendations available".
@@ -693,11 +782,9 @@ docker compose up --build      # api + mongo:8 + redis:8-alpine, reads .env
 #### Tech debt and cleanup
 
 - [ ] Use one response shape everywhere: `{ message, data }`. Organization and user routes return `{ success, data }`, `/users/me/organizations` returns a raw value, and `progressDetails` nests a `{ message, data }` inside `data` and returns raw aggregate arrays.
-- [ ] `TripsRepository.progressGraph` sorts on `date`, which does not exist. It should sort on `startedAt`.
-- [ ] Remove the unused incident response schemas `significant-event.response.ts` and `trip-incidents.response.ts` (and their exports in `incidents/response/index.ts`).
-- [ ] Some trip-report routes overlap with `/incidents/overview` (`/trips/detectedEvents/:tripId`, `/trips/incidentsCount/:tripId`, `/trips/incidentAnalysis/:tripId`). Move the trip report to `/incidents/overview?tripId=` and remove them.
-- [ ] Use REST-style route names. Mixed styles today: `/getAllUsers`, `/createOrganization`, `/tripOverall/:id` next to `/me/totals` and `/:tripId/map`.
-- [ ] `Organization.organizationDrivers` uses `foreignField: 'User'`, which does not exist. Both organization virtuals also sort on `occurredAt`, which users do not have.
+- [ ] `/trips/incidentAnalysis/:tripId` overlaps with `/incidents/overview?tripId=` (`data.byType`). Keep one.
+- [ ] Use REST-style route names. Mixed styles today: `/getAllUsers`, `/createOrganization`, `/filteredTrips`, `/tripStatistics/:id`, `/change/full-name` next to `/totals`, `/me/drivers` and `/:tripId/map`.
+- [ ] The supervision repository has an open TODO about whether to keep the supervisor model modular; the driver registry lives in `SupervisionModule` (not `OrganizationsModule`) to avoid a circular import.
 - [ ] Move the motion signals (`tripSpeeds`, `tripAccelerations`, `steeringWheelAngle`) to their own collection, as was done for route points. Their sub-classes also lack `@Prop` decorators. `tripSpeedLimits` duplicates `speedLimitKmh`, and the risk thresholds are defined in both `trips.model.ts` and `trip-scoring.ts`.
 - [ ] Remove unused dependencies left from the Express setup (`@nestjs/platform-express`, `@types/express`, `bcrypt`), or start using them.
 - [ ] Remove dead code: the empty `shared/guards/*.ts` and `shared/repositories/base.repository.ts`, `common/helpers/otp.helper.ts`, the `OTP_TTL` constant, and the unregistered interceptors and filter. Alternatively, register the ones that are wanted (a timeout or logging interceptor).

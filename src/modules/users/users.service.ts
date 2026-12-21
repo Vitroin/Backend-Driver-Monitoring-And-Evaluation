@@ -110,6 +110,19 @@ export class UsersService {
     );
   }
 
+  /** An organization's drivers by name; with `driverIds`, only those. Inactive ones included. */
+  findDrivers(organizationId: Types.ObjectId, driverIds?: Types.ObjectId[]) {
+    return this.usersRepository.find(
+      {
+        organization: organizationId,
+        role: UserRole.DRIVER,
+        ...(driverIds && { _id: { $in: driverIds } }),
+      },
+      { fullName: 1, email: 1, status: 1, createdAt: 1 },
+      { sort: { fullName: 1 } },
+    );
+  }
+
   /** An organization's employees with the fields the owner's staff page needs. Inactive ones included. */
   findEmployees(organizationId: Types.ObjectId, role: UserRole) {
     return this.usersRepository.find(

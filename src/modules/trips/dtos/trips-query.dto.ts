@@ -13,6 +13,10 @@ const fromBeforeToError = { message: '`from` must be before `to`', path: ['from'
 // "me" is an alias for the logged-in user
 export const driverIdSchema = z.union([z.literal('me'), objectIdSchema]);
 
+// /drivers/:driverId/...
+export const driverParamSchema = z.object({ driverId: driverIdSchema });
+export type DriverParam = z.infer<typeof driverParamSchema>;
+
 export const TRIP_SORTS = ['startedAt', '-startedAt', 'score', '-score'] as const;
 export type TripSort = (typeof TRIP_SORTS)[number];
 

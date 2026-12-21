@@ -15,16 +15,7 @@ import {
 } from './response';
 import { TripsService } from './trips.service';
 import { tripsFilterSchema, type TripsFilterDto } from './dtos/trips-filter.dto';
-
-// Staff roles that can be offered TRIPS_VIEW. Which trips they actually see is decided in
-// TripsService.findViewableTrip (TRIPS_VIEW + DriverScope); insurance roles are never offered it.
-const TRIP_VIEWERS = [
-  UserRole.DRIVER,
-  UserRole.DRIVER_INSTRUCTOR,
-  UserRole.SCHOOL_ADMINISTRATOR,
-  UserRole.FLEET_ANALYST,
-  UserRole.FLEET_MANAGER,
-];
+import { TRIP_VIEWERS } from './helpers';
 
 // By default every route here is the logged-in driver's own dashboard data.
 // The per-trip routes below override this and are also open to staff (scope-checked in the service).

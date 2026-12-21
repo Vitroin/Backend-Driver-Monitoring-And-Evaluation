@@ -12,6 +12,7 @@ import { TripsService } from './trips.service';
 import { SupervisionModule } from '@modules/supervision/supervision.module';
 import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
 import { EventReviewController } from './event-review.controller';
+import { DriverDashboardController } from './driver-dashboard.controller';
 
 @Module({
   imports: [
@@ -23,7 +24,7 @@ import { EventReviewController } from './event-review.controller';
     SupervisionModule,
     TransactionsModule,
   ],
-  controllers: [TripsController, TripMapController, EventReviewController],
+  controllers: [TripsController, TripMapController, EventReviewController, DriverDashboardController],
   providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository],
   exports: [TripsService],
 })

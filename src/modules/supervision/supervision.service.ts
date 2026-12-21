@@ -13,6 +13,7 @@ import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organi
 import { MessageResponseDto } from '@common';
 import { UserRole } from '@common/enums';
 import type { RegisterDriverDto } from './register-driver.dto';
+import { DriverScopeService, type ScopeViewer } from './driver-scope.service';
 
 @Injectable()
 export class SupervisionService {
@@ -20,6 +21,7 @@ export class SupervisionService {
     private readonly supervisionsRepository: SupervisionRepository,
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
+    private readonly driverScopeService: DriverScopeService,
   ) {}
 
   async assign(organizationId: string, supervisorId: string, driverId: string): Promise<MessageResponseDto> {
@@ -144,6 +146,30 @@ export class SupervisionService {
           createdAt: driver.get('createdAt') as Date,
         };
       }),
+    };
+  }
+
+  /**
+   * The drivers the viewer can see, by name: the whole organization with DRIVERS_VIEW, otherwise only the
+   * drivers assigned to them. The same DriverScope decides which driver dashboards they can open.
+   */
+  async listVisibleDrivers(viewer: ScopeViewer) {
+    const scope = await this.driverScopeService.resolve(viewer);
+    if (scope.kind === 'none') return { message: 'Drivers', data: [] };
+
+    const drivers = await this.usersService.findDrivers(
+      scope.organization,
+      scope.kind === 'drivers' ? scope.drivers : undefined,
+    );
+    return {
+      message: 'Drivers',
+      data: drivers.map((driver) => ({
+        _id: driver._id,
+        name: driver.fullName,
+        email: driver.email,
+        status: driver.status,
+        createdAt: driver.get('createdAt') as Date,
+      })),
     };
   }
 

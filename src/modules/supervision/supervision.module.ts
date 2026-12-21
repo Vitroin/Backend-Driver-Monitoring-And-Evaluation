@@ -9,6 +9,7 @@ import { Supervision, SupervisionSchema } from './supervision.model';
 import { DriverScopeService } from './driver-scope.service';
 import { OrganizationDriversController } from './organization-drivers.controller';
 import { OrganizationInstructorsController } from './organization-instructors.controller';
+import { DriversController } from './drivers.controller';
 
 @Module({
   imports: [
@@ -16,7 +17,7 @@ import { OrganizationInstructorsController } from './organization-instructors.co
     UsersModule,
     OrganizationsModule,
   ],
-  controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController],
+  controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, DriversController],
   providers: [SupervisionService, SupervisionRepository, DriverScopeService],
   exports: [DriverScopeService],
 })

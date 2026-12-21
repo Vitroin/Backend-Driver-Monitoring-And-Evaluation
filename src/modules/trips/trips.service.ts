@@ -212,4 +212,22 @@ export class TripsService {
     if (staffWithoutTrips || !inScope(scope, trip)) throw new NotFoundException('Trip not found');
     return trip;
   }
+
+  /**
+   * The driver whose dashboard is asked for. "me" is the logged-in driver. Otherwise drivers may only name
+   * themselves, and staff need TRIPS_VIEW and the driver inside their DriverScope. Anything else is a 404.
+   */
+  async resolveDashboardDriver(viewer: TripViewer, driverId: string): Promise<string> {
+    if (driverId === 'me') {
+      if (viewer.role !== UserRole.DRIVER) throw new NotFoundException('Driver not found');
+      return viewer._id.toString();
+    }
+
+    const staffWithoutTrips =
+      viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW);
+    if (staffWithoutTrips || !(await this.driverScopeService.canSeeDriver(viewer, new Types.ObjectId(driverId)))) {
+      throw new NotFoundException('Driver not found');
+    }
+    return driverId;
+  }
 }

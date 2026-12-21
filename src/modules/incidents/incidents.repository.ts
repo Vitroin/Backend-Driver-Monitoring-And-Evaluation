@@ -13,14 +13,18 @@ export class IncidentsRepository extends BaseRepository<Incident> {
   }
 
   // One query for both the list (top `limit` by points) and the counts (all matching incidents).
-  // Always filtered by driver, so the { driver, occurredAt } index is used.
-  async findOverview({ driver, trip, since, severities }: IncidentOverviewFilter, limit: number) {
+  // `match` is one driver (uses the { driver, occurredAt } index) or a DriverScope for staff lists.
+  // aggregate() doesn't auto-cast strings to ObjectId like find() does, so `match` must hold ObjectIds.
+  async findOverview(
+    { match, trip, since, severities }: IncidentOverviewFilter,
+    limit: number,
+    { withDriverName = false } = {},
+  ) {
     const [result] = await this.incidentModel
       .aggregate<IncidentOverview>([
         {
-          // aggregate() doesn't auto-cast strings to ObjectId like find() does
           $match: {
-            driver: new Types.ObjectId(driver),
+            ...match,
             ...(trip ? { trip: new Types.ObjectId(trip) } : {}),
             ...(since ? { occurredAt: { $gte: since } } : {}),
             ...(severities?.length ? { severity: { $in: severities } } : {}),
@@ -36,6 +40,7 @@ export class IncidentsRepository extends BaseRepository<Incident> {
               {
                 $project: {
                   trip: 1,
+                  driver: 1,
                   type: 1,
                   severity: 1,
                   occurredAt: 1,
@@ -45,6 +50,22 @@ export class IncidentsRepository extends BaseRepository<Incident> {
                   pointsDeducted: 1,
                 },
               },
+              // Staff lists: the driver's name, looked up only for the incidents returned
+              ...(withDriverName
+                ? [
+                    {
+                      $lookup: {
+                        from: 'users',
+                        localField: 'driver',
+                        foreignField: '_id',
+                        pipeline: [{ $project: { fullName: 1 } }],
+                        as: 'driverInfo',
+                      },
+                    },
+                    { $set: { driverName: { $ifNull: [{ $first: '$driverInfo.fullName' }, null] } } },
+                    { $project: { driverInfo: 0 } },
+                  ]
+                : []),
             ],
             byType: [
               { $group: { _id: '$type', count: { $sum: 1 }, pointsLost: { $sum: '$pointsDeducted' } } },

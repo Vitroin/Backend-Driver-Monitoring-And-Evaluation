@@ -9,7 +9,8 @@ import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
 import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
 import { TripsRepository } from './trips.repository';
 import { DriverScopeService } from '@modules/supervision/driver-scope.service';
-import { inScope } from '@modules/supervision/driver-scope';
+import { inScope, scopeMatch } from '@modules/supervision/driver-scope';
+import type { IncidentsListQueryDto, TripsListQueryDto } from './dtos/trips-query.dto';
 import { effectivePermissions } from '@modules/organizations/permissions';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import type { ReviewEventDto } from './dtos/review-event.dto';
@@ -229,5 +230,37 @@ export class TripsService {
       throw new NotFoundException('Driver not found');
     }
     return driverId;
+  }
+
+  /** Trips the viewer can see across their scope (or one driver in it), sorted and paginated. */
+  async listTrips(viewer: TripViewer, { driverId, ...query }: TripsListQueryDto) {
+    const match = await this.listMatch(viewer, driverId);
+    const { trips, total } = await this.tripsRepository.listTrips(match, query);
+    return {
+      message: 'Trips',
+      data: {
+        trips,
+        pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) },
+      },
+    };
+  }
+
+  /** Incidents across the viewer's scope (or one driver in it), each with the driver's name. */
+  async listIncidents(viewer: TripViewer, { driverId, ...query }: IncidentsListQueryDto) {
+    const match = await this.listMatch(viewer, driverId);
+    return this.incidentsService.getScopedIncidents(match, query);
+  }
+
+  /**
+   * The filter for a list: the viewer's DriverScope, narrowed to one driver if asked (404 if that driver isn't
+   * visible). Staff need TRIPS_VIEW; drivers always see only themselves.
+   */
+  private async listMatch(viewer: TripViewer, driverId?: string): Promise<Record<string, unknown>> {
+    if (viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW)) {
+      throw new ForbiddenException('Needs trips_view');
+    }
+    const match = scopeMatch(await this.driverScopeService.resolve(viewer));
+    if (driverId) match.driver = new Types.ObjectId(await this.resolveDashboardDriver(viewer, driverId));
+    return match;
   }
 }

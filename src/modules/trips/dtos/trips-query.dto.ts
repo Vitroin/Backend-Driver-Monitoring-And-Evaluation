@@ -1,5 +1,6 @@
 import { IncidentType, TripStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
+import { myIncidentsQuerySchema } from '@modules/incidents/dtos/my-incidents.query';
 import { z } from 'zod';
 
 const dateTimeSchema = z.iso
@@ -37,6 +38,12 @@ export const tripsListQuerySchema = z
   })
   .refine(fromBeforeTo, fromBeforeToError);
 export type TripsListQueryDto = z.infer<typeof tripsListQuerySchema>;
+
+// GET /incidents
+export const incidentsListQuerySchema = myIncidentsQuerySchema.extend({
+  driverId: driverIdSchema.optional().meta({ description: 'Narrow the list to one driver in your scope' }),
+});
+export type IncidentsListQueryDto = z.infer<typeof incidentsListQuerySchema>;
 
 // GET /trips/:tripId/telemetry
 export const TELEMETRY_CHANNELS = ['speed', 'acceleration', 'steering'] as const;

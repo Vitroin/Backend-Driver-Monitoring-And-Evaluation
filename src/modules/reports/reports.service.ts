@@ -3,7 +3,8 @@ import { FastApiService } from '@modules/fast-api/fast-api.service';
 import { IncidentsService } from '@modules/incidents/incidents.service';
 import { TripsService } from '@modules/trips/trips.service';
 import type { UserDocument } from '@modules/users/user.model';
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { UsersService } from '@modules/users/users.service';
+import { Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,6 +19,7 @@ export class ReportsService {
     private readonly incidentsService: IncidentsService,
     private readonly tripsService: TripsService,
     private readonly fastApiService: FastApiService,
+    private readonly usersService: UsersService,
   ) {}
 
   private readonly logger = new Logger(ReportsService.name);
@@ -182,6 +184,14 @@ export class ReportsService {
   }
 
   // The data generate() needs for one driver: totals over all their completed trips, plus their latest trips
+  /** Report data for "me" or a driver in the viewer's scope (same rule as the driver dashboards). 404 otherwise. */
+  async generateReportDataFor(viewer: UserDocument, driverId: string): Promise<DriverReportData> {
+    const id = await this.tripsService.resolveDashboardDriver(viewer, driverId);
+    const driver = id === viewer.id ? viewer : await this.usersService.findById(id);
+    if (!driver) throw new NotFoundException('Driver not found');
+    return this.generateReportData(driver);
+  }
+
   async generateReportData(driver: UserDocument): Promise<DriverReportData> {
     const driverId = driver.id;
     const [

@@ -5,6 +5,8 @@ import { z } from 'zod';
 export const incidentItemSchema = z.object({
   id: objectIdSchema.meta({ example: '9f3175354c863c635b87ad30' }),
   tripId: objectIdSchema.meta({ example: '6ad24e609609bf3649c97cdf' }),
+  driverId: objectIdSchema.optional().meta({ description: 'Staff lists (GET /incidents) only' }),
+  driverName: z.string().nullable().optional().meta({ description: 'Staff lists (GET /incidents) only' }),
   type: z.enum(IncidentType),
   severity: z.enum(IncidentSeverity),
   occurredAt: z.iso.datetime().meta({ example: '2026-10-02T12:49:00.000Z' }),

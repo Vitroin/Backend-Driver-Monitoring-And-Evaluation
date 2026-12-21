@@ -2,9 +2,10 @@ import { TripStatus } from '@common/enums';
 import { BaseRepository } from '@common/repositories';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, QueryFilter, Types } from 'mongoose';
+import { Model, PipelineStage, QueryFilter, Types } from 'mongoose';
 import { Trip, TripDocument } from './trips.model';
 import { TripsFilterDto } from './dtos/trips-filter.dto';
+import type { TripsListQueryDto } from './dtos/trips-query.dto';
 import { Incident } from '@modules/incidents/incidents.model';
 import type { User } from '@modules/users/user.model';
 
@@ -84,6 +85,72 @@ export class TripsRepository extends BaseRepository<Trip> {
         },
       },
     ]);
+
+    return { trips: result.trips, total: result.total[0]?.count ?? 0 };
+  }
+
+  // Trips matching `match` (a DriverScope filter) and the query, sorted and paginated, each with the driver's name.
+  // Incidents are attached only with include=incidents; with eventType, only trips having that type are kept.
+  async listTrips(
+    match: Record<string, unknown>,
+    { status, eventType, from, to, include, sort, page, limit }: Omit<TripsListQueryDto, 'driverId'>,
+  ) {
+    const filter: Record<string, unknown> = { ...match };
+    if (status) filter.status = status;
+    if (from || to) filter.startedAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+
+    const field = sort.replace(/^-/, '');
+    const direction = sort.startsWith('-') ? -1 : 1;
+    const needIncidents = include === 'incidents' || !!eventType;
+
+    const pipeline: PipelineStage[] = [
+      { $match: filter },
+      // The motion signals are only needed by the telemetry endpoint
+      { $project: { tripSpeeds: 0, tripAccelerations: 0, steeringWheelAngle: 0 } },
+    ];
+
+    if (needIncidents) {
+      pipeline.push({
+        $lookup: {
+          from: 'incidents',
+          localField: '_id',
+          foreignField: 'trip',
+          pipeline: [...(eventType ? [{ $match: { type: eventType } }] : []), { $sort: { occurredAt: 1 } }],
+          as: 'incidents',
+        },
+      });
+    }
+    if (eventType) pipeline.push({ $match: { 'incidents.0': { $exists: true } } });
+    if (needIncidents && include !== 'incidents') pipeline.push({ $project: { incidents: 0 } });
+
+    // _id as tie-breaker so pages don't overlap when two trips have the same sort value
+    pipeline.push({ $sort: { [field]: direction, _id: -1 } });
+    pipeline.push({
+      $facet: {
+        trips: [
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
+          // The driver's name, looked up only for the page being returned
+          {
+            $lookup: {
+              from: 'users',
+              localField: 'driver',
+              foreignField: '_id',
+              pipeline: [{ $project: { fullName: 1 } }],
+              as: 'driverInfo',
+            },
+          },
+          { $set: { driverName: { $ifNull: [{ $first: '$driverInfo.fullName' }, null] } } },
+          { $project: { driverInfo: 0 } },
+        ],
+        total: [{ $count: 'count' }],
+      },
+    });
+
+    const [result] = await this.tripModel.aggregate<{
+      trips: (Trip & { _id: Types.ObjectId; driverName: string | null; incidents?: Incident[] })[];
+      total: { count: number }[];
+    }>(pipeline);
 
     return { trips: result.trips, total: result.total[0]?.count ?? 0 };
   }

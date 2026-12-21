@@ -15,18 +15,32 @@ export class IncidentsService {
   constructor(private readonly incidentsRepository: IncidentsRepository) {}
 
   // Main Dashboard, Trip Report, car widget and major events all use this, each with different filters
-  async getMyIncidents(
-    driverId: string,
+  getMyIncidents(driverId: string, query: MyIncidentsQueryDto): Promise<DataResponseDto<IncidentsOverviewDto>> {
+    return this.overview({ driver: new Types.ObjectId(driverId) }, query, false);
+  }
+
+  /** Staff lists: incidents across the drivers matched by `scope` (scopeMatch()), each with the driver's name. */
+  getScopedIncidents(
+    scope: Record<string, unknown>,
+    query: MyIncidentsQueryDto,
+  ): Promise<DataResponseDto<IncidentsOverviewDto>> {
+    return this.overview(scope, query, true);
+  }
+
+  private async overview(
+    match: Record<string, unknown>,
     { tripId, sinceDays, severity, limit }: MyIncidentsQueryDto,
+    withDriverName: boolean,
   ): Promise<DataResponseDto<IncidentsOverviewDto>> {
     const { incidents, total, byType } = await this.incidentsRepository.findOverview(
       {
-        driver: driverId,
+        match,
         trip: tripId,
         since: sinceDays ? daysAgo(sinceDays) : undefined,
         severities: severity,
       },
       limit,
+      { withDriverName },
     );
 
     return {
@@ -35,6 +49,7 @@ export class IncidentsService {
         incidents: incidents.map((i) => ({
           id: i._id.toString(),
           tripId: i.trip.toString(),
+          ...(withDriverName && { driverId: i.driver.toString(), driverName: i.driverName ?? null }),
           type: i.type,
           severity: i.severity,
           occurredAt: i.occurredAt.toISOString(),

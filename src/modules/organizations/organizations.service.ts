@@ -150,6 +150,18 @@ export class OrganizationsService {
     return driver;
   }
 
+  /** Emails a new activation link to a driver of this organization who hasn't activated yet. */
+  async resendDriverInvitation(organizationId: Types.ObjectId | undefined, driverId: Types.ObjectId) {
+    if (!organizationId) throw new NotFoundException('Organization not found');
+    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organizationId.toString());
+    if (!driver) throw new NotFoundException('Driver not found in this organization');
+    if (driver.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new ConflictException('This driver has already activated their account');
+    }
+    await this.authService.resendInvitation(driver);
+    return { message: 'Invitation sent' };
+  }
+
   // id is the logged-in user's organization; the super admin has none, so it can be missing
   async getProfile(id: Types.ObjectId | undefined) {
     if (!id) throw new NotFoundException('Organization not found');

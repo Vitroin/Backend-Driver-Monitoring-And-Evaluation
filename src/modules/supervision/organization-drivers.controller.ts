@@ -2,9 +2,12 @@ import { BaseResponseSchema, CurrentUser } from '@common';
 import { RequiredPermissions } from '@common/decorators/require-permissions.decorator';
 import { Permission } from '@common/enums';
 import { PermissionsGuard } from '@modules/auth/guards/permissions.guard';
-import { Body, Controller, Get, NotFoundException, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { ParseObjectIdPipe } from '@nestjs/mongoose';
+import { minutes, Throttle } from '@nestjs/throttler';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
+import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { registerDriverSchema, type RegisterDriverDto } from './register-driver.dto';
 import { SupervisionService } from './supervision.service';
 
@@ -16,7 +19,10 @@ import { SupervisionService } from './supervision.service';
 @RequiredPermissions([Permission.DRIVERS_MANAGE])
 @Controller('organizations/me/drivers')
 export class OrganizationDriversController {
-  constructor(private readonly supervisionService: SupervisionService) {}
+  constructor(
+    private readonly supervisionService: SupervisionService,
+    private readonly organizationsService: OrganizationsService,
+  ) {}
 
   @ApiOperation({
     summary: "The logged-in user's organization's drivers (trainees), by name",
@@ -41,5 +47,20 @@ export class OrganizationDriversController {
     @Body({ schema: registerDriverSchema }) dto: RegisterDriverDto,
   ) {
     return this.supervisionService.registerDriver(organizationId, dto);
+  }
+
+  @ApiOperation({ summary: 'Email a new account setup link to a driver who has not activated yet' })
+  @ApiParam({ name: 'driverId', type: String, example: '6ad24e609609bf3649c97cdf' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 404, description: 'Driver not found in this organization' })
+  @ApiResponse({ status: 409, description: 'The driver has already activated their account' })
+  @Throttle({ default: { limit: 5, ttl: minutes(1) } })
+  @HttpCode(200)
+  @Post(':driverId/invitation')
+  resendInvitation(
+    @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
+    @Param('driverId', ParseObjectIdPipe) driverId: Types.ObjectId,
+  ) {
+    return this.organizationsService.resendDriverInvitation(organizationId, driverId);
   }
 }

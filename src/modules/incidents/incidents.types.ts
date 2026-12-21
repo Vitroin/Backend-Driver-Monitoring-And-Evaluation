@@ -5,8 +5,8 @@ import { Incident } from './incidents.model';
 // One incident as returned by the repository queries
 export type IncidentRow = Pick<
   Incident,
-  'trip' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review'
-> & { _id: Types.ObjectId };
+  'trip' | 'driver' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review'
+> & { _id: Types.ObjectId; driverName?: string | null };
 
 // What findOverview returns: the top incidents + counts for all matching incidents
 export type IncidentOverview = {
@@ -15,9 +15,9 @@ export type IncidentOverview = {
   byType: { type: IncidentType; count: number; pointsLost: number }[];
 };
 
-// findOverview's input
+// findOverview's input. `match` is the base filter: one driver ({ driver }) or a DriverScope (scopeMatch()).
 export type IncidentOverviewFilter = {
-  driver: string | Types.ObjectId;
+  match: Record<string, unknown>;
   trip?: string | Types.ObjectId;
   since?: Date;
   severities?: IncidentSeverity[];

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { minutes, Throttle } from '@nestjs/throttler';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
@@ -6,16 +7,22 @@ import { OrganizationsService } from './organizations.service';
 import {
   createdOrganizationResponseSchema,
   employeeInvitedResponseSchema,
+  employeeResponseSchema,
   organizationListResponseSchema,
 } from './response/organization.response';
-import { AllowedRoles, CurrentUser, Public } from '@common';
+import { AllowedRoles, BaseResponseSchema, CurrentUser, Public } from '@common';
 import { Permission, UserRole } from '@common/enums';
 import { CreateOrganizationSchema, type CreateOrganizationDto } from './dtos/create-organization.dto';
 import { InviteEmployeeSchema, type InviteEmployeeDto } from './dtos/invite-employee.dto';
 import type { UserDocument } from '@modules/users/user.model';
 import { PermissionsGuard } from '@modules/auth/guards/permissions.guard';
 import { RequiredPermissions } from '@common/decorators/require-permissions.decorator';
-import { type UpdateSettingsDto, updateSettingsSchema } from './dtos';
+import {
+  type UpdateEmployeePermissionsDto,
+  type UpdateSettingsDto,
+  updateEmployeePermissionsSchema,
+  updateSettingsSchema,
+} from './dtos';
 
 @Controller('organizations')
 export class OrganizationsController {
@@ -81,6 +88,71 @@ export class OrganizationsController {
   @Get('me')
   getMine(@CurrentUser('organization') organizationId: Types.ObjectId) {
     return this.organizationsService.getProfile(organizationId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @ApiOperation({
+    summary: "The logged-in user's organization's employees",
+    description:
+      'Instructors (driving school) or analysts (fleet, insurance), by name, with their status and permissions. The owner and drivers are not included. Deactivated and not-yet-activated employees are included.',
+  })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(employeeResponseSchema.array()) })
+  @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE' })
+  @ApiResponse({ status: 404, description: 'The logged-in user has no organization' })
+  @Get('me/employees')
+  listEmployees(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {
+    return this.organizationsService.listEmployees(organizationId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @ApiOperation({
+    summary: "Replace an employee's permissions",
+    description:
+      "Sends the complete new list; implied permissions are added and ones the organization type does not offer are dropped. You may only add or remove permissions you hold yourself, and cannot change your own. Takes effect on the employee's next request.",
+  })
+  @ApiParam({ name: 'employeeId', type: String, example: '665f1c2e8b3e4a1d2c9f0a13' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 400, description: 'Invalid permission name' })
+  @ApiResponse({
+    status: 403,
+    description: 'Needs EMPLOYEES_MANAGE, changes a permission you do not hold, or edits yourself',
+  })
+  @ApiResponse({ status: 404, description: 'No such employee in your organization' })
+  @Put('me/employees/:employeeId/permissions')
+  updateEmployeePermissions(
+    @CurrentUser() editor: UserDocument,
+    @Param('employeeId', ParseObjectIdPipe) employeeId: Types.ObjectId,
+    @Body({ schema: updateEmployeePermissionsSchema }) dto: UpdateEmployeePermissionsDto,
+  ) {
+    return this.organizationsService.updateEmployeePermissions(editor, employeeId, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @Throttle({ default: { limit: 5, ttl: minutes(1) } })
+  @ApiOperation({
+    summary: 'Resend an employee their activation email',
+    description:
+      'For an employee who was invited but never activated their account (status waiting_for_activation). Sends a new link, valid for 8 hours; earlier links stay valid until they expire.',
+  })
+  @ApiParam({ name: 'employeeId', type: String, example: '665f1c2e8b3e4a1d2c9f0a13' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE' })
+  @ApiResponse({ status: 404, description: 'No such employee in your organization' })
+  @ApiResponse({ status: 409, description: 'The employee has already activated their account' })
+  @ApiResponse({ status: 429, description: 'Too many requests' })
+  @HttpCode(200)
+  @Post('me/employees/:employeeId/invitation')
+  resendEmployeeInvitation(
+    @CurrentUser() editor: UserDocument,
+    @Param('employeeId', ParseObjectIdPipe) employeeId: Types.ObjectId,
+  ) {
+    return this.organizationsService.resendEmployeeInvitation(editor, employeeId);
   }
 
   @ApiBearerAuth()

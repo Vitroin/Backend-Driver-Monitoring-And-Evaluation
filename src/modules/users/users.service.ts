@@ -3,7 +3,7 @@ import { UsersRepository } from './users.repository';
 import { UsersFactory } from './users.factory';
 import { Types } from 'mongoose';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UserRole, UserStatus } from '@common/enums';
+import { Permission, UserRole, UserStatus } from '@common/enums';
 import type { DataResponseDto, MessageResponseDto } from '@common';
 import type { FullNameResponseDto } from './response/full-name.response';
 
@@ -108,6 +108,20 @@ export class UsersService {
       { fullName: 1, email: 1, status: 1, createdAt: 1 },
       { sort: { fullName: 1 } },
     );
+  }
+
+  /** An organization's employees with the fields the owner's staff page needs. Inactive ones included. */
+  findEmployees(organizationId: Types.ObjectId, role: UserRole) {
+    return this.usersRepository.find(
+      { organization: organizationId, role },
+      { fullName: 1, username: 1, email: 1, status: 1, permissions: 1, createdAt: 1 },
+      { sort: { fullName: 1 } },
+    );
+  }
+
+  /** Replaces a user's stored permissions. They apply on the user's next request (the guard reloads the user). */
+  setPermissions(id: Types.ObjectId, permissions: Permission[]) {
+    return this.usersRepository.updateById(id.toString(), { $set: { permissions } });
   }
 
   findDriverInOrganization(driverId: string, organizationId: string) {

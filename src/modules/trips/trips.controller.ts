@@ -16,7 +16,18 @@ import {
 import { TripsService } from './trips.service';
 import { tripsFilterSchema, type TripsFilterDto } from './dtos/trips-filter.dto';
 
-// Every route here is the logged-in driver's own dashboard data
+// Staff roles that can be offered TRIPS_VIEW. Which trips they actually see is decided in
+// TripsService.findViewableTrip (TRIPS_VIEW + DriverScope); insurance roles are never offered it.
+const TRIP_VIEWERS = [
+  UserRole.DRIVER,
+  UserRole.DRIVER_INSTRUCTOR,
+  UserRole.SCHOOL_ADMINISTRATOR,
+  UserRole.FLEET_ANALYST,
+  UserRole.FLEET_MANAGER,
+];
+
+// By default every route here is the logged-in driver's own dashboard data.
+// The per-trip routes below override this and are also open to staff (scope-checked in the service).
 @AllowedRoles([UserRole.DRIVER])
 @ApiBearerAuth()
 @Controller('trips')
@@ -41,10 +52,11 @@ export class TripsController {
     return this.tripsService.getTotals(driverId);
   }
 
+  @AllowedRoles(TRIP_VIEWERS)
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
   @ApiOperation({ summary: "A trip's overall stats: duration, distance, speeds, event count, score and risk" })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(tripOverallSchema) })
-  @ApiResponse({ status: 404, description: 'Trip not found' })
+  @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
   @Get('tripStatistics/:tripId')
   getTrip(
     @CurrentUser() user: UserDocument,
@@ -53,9 +65,10 @@ export class TripsController {
     return this.tripsService.getTrip(user, tripId);
   }
 
+  @AllowedRoles(TRIP_VIEWERS)
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
   @ApiOperation({ summary: "A trip's speed, acceleration and steering wheel angle over time" })
-  @ApiResponse({ status: 404, description: 'Trip not found' })
+  @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
   @Get(':tripId/telemetry')
   getTelemetry(@CurrentUser() user: UserDocument, @Param('tripId', ParseObjectIdPipe) tripId: Types.ObjectId) {
     return this.tripsService.getTelemetry(user, tripId);
@@ -63,9 +76,10 @@ export class TripsController {
 
   //---------- Used By the Trip Report Dashboard's ----------------
 
+  @AllowedRoles(TRIP_VIEWERS)
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
   @ApiOperation({ summary: "A trip's incident count and points deducted per incident type" })
-  @ApiResponse({ status: 404, description: 'Trip not found' })
+  @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
   @Get('incidentAnalysis/:tripId')
   getIncidentAnalysis(@CurrentUser() user: UserDocument, @Param('tripId', ParseObjectIdPipe) tripId: Types.ObjectId) {
     return this.tripsService.incidentAnalysis(user, tripId);

@@ -1,4 +1,4 @@
-import { UserRole } from '@common/enums';
+import { UserRole, UserStatus } from '@common/enums';
 import { AuthService } from '@modules/auth/auth.service';
 import type { UserDocument } from '@modules/users/user.model';
 import { UsersService } from '@modules/users/users.service';
@@ -17,7 +17,7 @@ import { OrganizationsFactory } from './organization.factory';
 import { OrganizationsRepository } from './organization.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
 import { effectivePermissions, normalizePermissions } from './permissions';
-import { UpdateSettingsDto } from './dtos';
+import { UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
 
 @Injectable()
 export class OrganizationsService {
@@ -159,6 +159,77 @@ export class OrganizationsService {
       message: 'Organization',
       data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
     };
+  }
+
+  /** The organization's employees (instructors / analysts), by name. id is the logged-in user's organization. */
+  async listEmployees(id: Types.ObjectId | undefined) {
+    if (!id) throw new NotFoundException('Organization not found');
+    const org = await this.organizationsRepository.findById(id.toString());
+    if (!org) throw new NotFoundException('Organization not found');
+
+    const employees = await this.usersService.findEmployees(org._id, EMPLOYEE_ROLES[org.organizationType]);
+    return {
+      message: 'Employees',
+      data: employees.map((employee) => ({
+        _id: employee._id,
+        name: employee.fullName,
+        username: employee.username,
+        email: employee.email,
+        status: employee.status,
+        permissions: employee.permissions,
+        createdAt: employee.get('createdAt') as Date,
+      })),
+    };
+  }
+
+  /**
+   * Replaces an employee's permissions. The editor (an owner, or an employee with EMPLOYEES_MANAGE) may only add
+   * or remove permissions they hold themselves, and can't edit their own.
+   */
+  async updateEmployeePermissions(editor: UserDocument, employeeId: Types.ObjectId, dto: UpdateEmployeePermissionsDto) {
+    if (editor._id.equals(employeeId)) throw new ForbiddenException('You cannot change your own permissions');
+    const { org, employee } = await this.findOwnEmployee(editor, employeeId);
+
+    const permissions = normalizePermissions(dto.permissions, org.organizationType);
+
+    const before = new Set(employee.permissions);
+    const after = new Set(permissions);
+    const held = new Set(effectivePermissions(editor));
+
+    // A permission changed if it's in one list but not the other; each change must be one the editor holds
+    const allowed = [...before, ...after].every((p) => before.has(p) === after.has(p) || held.has(p));
+    if (!allowed) throw new ForbiddenException('Beyond your own permissions');
+
+    await this.usersService.setPermissions(employee._id, permissions);
+    return {
+      message: 'Permissions updated',
+      data: { _id: employee._id, permissions },
+    };
+  }
+
+  /** Emails a new activation link to an employee of the editor's organization who hasn't activated their account. */
+  async resendEmployeeInvitation(editor: UserDocument, employeeId: Types.ObjectId) {
+    const { employee } = await this.findOwnEmployee(editor, employeeId);
+    if (employee.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new ConflictException('This employee has already activated their account');
+    }
+
+    await this.authService.resendInvitation(employee);
+    return { message: 'Invitation sent' };
+  }
+
+  /** The editor's organization and one of its employees, or a 404: never the owner, a driver, or someone elsewhere. */
+  private async findOwnEmployee(editor: UserDocument, employeeId: Types.ObjectId) {
+    if (!editor.organization) throw new NotFoundException('Organization not found');
+    const org = await this.organizationsRepository.findById(editor.organization.toString());
+    if (!org) throw new NotFoundException('Organization not found');
+    const employee = await this.usersService.findOne(
+      employeeId.toString(),
+      org._id.toString(),
+      EMPLOYEE_ROLES[org.organizationType],
+    );
+    if (!employee) throw new NotFoundException('Employee not found in this organization');
+    return { org, employee };
   }
 
   async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {

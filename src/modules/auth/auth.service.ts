@@ -224,6 +224,11 @@ export class AuthService implements OnModuleInit {
     return { message: 'User reactivated successfully' };
   }
 
+  /** Emails a new activation link to a user who was invited but never activated. Earlier links stay valid until they expire. */
+  async resendInvitation(user: UserDocument): Promise<void> {
+    await this.sendInvitationEmail(user);
+  }
+
   getCurrentUser(user: UserDocument): DataResponseDto<UserResponseDto> {
     return { message: 'Current user information retrieved successfully', data: this.authFactory.toUserResponse(user) };
   }

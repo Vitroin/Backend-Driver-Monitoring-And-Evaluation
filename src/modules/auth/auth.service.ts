@@ -17,7 +17,7 @@ import { TransactionService } from '@shared/modules/transactions/transactions.se
 import { OneTimeTokenPurpose, TokenService } from './token';
 import type { TokenPair } from './token';
 import { HashingService } from './hashing';
-import { OtpPurpose, OtpService } from './otp';
+import { OtpCooldownException, OtpPurpose, OtpService } from './otp';
 import { AuthFactory } from './auth.factory';
 import { AuthMailService } from './auth-mail.service';
 import type {
@@ -169,8 +169,14 @@ export class AuthService implements OnModuleInit {
   async forgotPassword(dto: ForgotPasswordDto): Promise<MessageResponseDto> {
     const user = await this.usersService.findByUsername(dto.username);
     if (user?.status === UserStatus.ACTIVE) {
-      const otp = await this.otpService.issue(OtpPurpose.RESET_PASSWORD, user.id);
-      await this.authMailService.sendResetPasswordEmail(user.email, otp);
+      try {
+        const otp = await this.otpService.issue(OtpPurpose.RESET_PASSWORD, user.id);
+        await this.authMailService.sendResetPasswordEmail(user.email, otp);
+      } catch (error) {
+        // Within the resend cooldown nothing is sent and the code already emailed stays valid. The reply stays
+        // the same, because a 429 here would reveal that the username exists.
+        if (!(error instanceof OtpCooldownException)) throw error;
+      }
     }
     return { message: 'If an account exists for this username, a password reset code has been sent to its email.' };
   }
@@ -179,7 +185,8 @@ export class AuthService implements OnModuleInit {
     const user = await this.usersService.findByUsername(dto.username);
     if (!user) throw new UnauthorizedException(INVALID_OTP);
 
-    const isOtpValid = await this.otpService.verify(OtpPurpose.RESET_PASSWORD, user.id, dto.otp);
+    // Only checks the code: the frontend sends the same code again to POST /auth/reset-password, which uses it up
+    const isOtpValid = await this.otpService.verify(OtpPurpose.RESET_PASSWORD, user.id, dto.otp, { consume: false });
     if (!isOtpValid) throw new UnauthorizedException(INVALID_OTP);
     return { message: 'OTP is valid.' };
   }

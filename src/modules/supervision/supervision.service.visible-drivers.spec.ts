@@ -5,8 +5,8 @@ import { SupervisionService } from './supervision.service';
 
 describe('SupervisionService.listVisibleDrivers', () => {
   const usersService = { findDrivers: vi.fn() };
-  const driverScopeService = { resolve: vi.fn() };
-  const service = new SupervisionService({} as never, usersService as never, {} as never, driverScopeService as never);
+  const accessService = { resolveScope: vi.fn() };
+  const service = new SupervisionService({} as never, usersService as never, {} as never, accessService as never);
 
   const org = new Types.ObjectId();
   const viewer = { _id: new Types.ObjectId(), role: UserRole.DRIVER_INSTRUCTOR, organization: org };
@@ -18,7 +18,7 @@ describe('SupervisionService.listVisibleDrivers', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('lists the whole organization for an organization scope', async () => {
-    driverScopeService.resolve.mockResolvedValue({ kind: 'organization', organization: org });
+    accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
     usersService.findDrivers.mockResolvedValue([driverDoc('ana')]);
     const res = await service.listVisibleDrivers(viewer);
     expect(usersService.findDrivers).toHaveBeenCalledWith(org, undefined);
@@ -27,14 +27,14 @@ describe('SupervisionService.listVisibleDrivers', () => {
 
   it('lists only the assigned drivers for a drivers scope', async () => {
     const assigned = [new Types.ObjectId()];
-    driverScopeService.resolve.mockResolvedValue({ kind: 'drivers', organization: org, drivers: assigned });
+    accessService.resolveScope.mockResolvedValue({ kind: 'drivers', organization: org, drivers: assigned });
     usersService.findDrivers.mockResolvedValue([]);
     await service.listVisibleDrivers(viewer);
     expect(usersService.findDrivers).toHaveBeenCalledWith(org, assigned);
   });
 
   it('returns an empty list without querying for no scope', async () => {
-    driverScopeService.resolve.mockResolvedValue({ kind: 'none' });
+    accessService.resolveScope.mockResolvedValue({ kind: 'none' });
     expect(await service.listVisibleDrivers(viewer)).toEqual({ message: 'Drivers', data: [] });
     expect(usersService.findDrivers).not.toHaveBeenCalled();
   });

@@ -1,8 +1,8 @@
 import { AuthenticatedRequest } from '@common';
-import { effectivePermissions } from '@modules/organizations/permissions';
 import { Reflector } from '@nestjs/core';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { RequiredPermissions } from '@common/decorators/require-permissions.decorator';
+import { effectivePermissions } from './permissions';
+import { RequiredPermissions } from './require-permissions.decorator';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {

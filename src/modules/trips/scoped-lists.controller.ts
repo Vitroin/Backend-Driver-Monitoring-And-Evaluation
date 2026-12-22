@@ -8,7 +8,7 @@ import {
   type IncidentsListQueryDto,
   type TripsListQueryDto,
 } from './dtos/trips-query.dto';
-import { TRIP_VIEWERS } from './helpers';
+import { TRIP_VIEWERS } from '@modules/access';
 import { TripsService } from './trips.service';
 
 // School- / fleet-wide lists over the viewer's DriverScope: drivers get their own data, staff with DRIVERS_VIEW

@@ -7,7 +7,7 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { driverParamSchema, type DriverParam } from './dtos/trips-query.dto';
 import { tripsFilterSchema, type TripsFilterDto } from './dtos/trips-filter.dto';
-import { TRIP_VIEWERS } from './helpers';
+import { TRIP_VIEWERS } from '@modules/access';
 import { filteredTripsPageSchema, tripTotalsSchema } from './response';
 import { TripsService } from './trips.service';
 

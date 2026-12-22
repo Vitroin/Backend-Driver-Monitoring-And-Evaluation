@@ -24,7 +24,7 @@
 import type { Model, PipelineStage, Types } from 'mongoose';
 import { IncidentSeverity, ReviewStatus, TripStatus, UserRole } from '@common/enums';
 import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
-import { PERMISSIONS_OFFERED } from '@modules/organizations/permissions';
+import { PERMISSIONS_OFFERED } from '@modules/access/permissions';
 import type { SeedModels, SeedScope } from './seed-kit';
 
 export interface IntegrityProblem {

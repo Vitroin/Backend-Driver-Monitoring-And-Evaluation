@@ -1,22 +1,22 @@
 import { Permission, UserRole } from '@common/enums';
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
-import { DriverScope } from './driver-scope';
-import { SupervisionRepository } from './supervision.repository';
-import { TripViewer } from '@modules/trips/helpers';
-import { effectivePermissions } from '@modules/organizations/permissions';
+// The supervisions collection belongs to SupervisionModule; AccessModule only reads it to work out a scope
+import { SupervisionRepository } from '@modules/supervision/supervision.repository';
 import { UsersService } from '@modules/users/users.service';
+import { DriverScope } from './driver-scope';
+import { effectivePermissions } from './permissions';
+import type { Viewer } from './viewer';
 
-export type ScopeViewer = TripViewer & { permissions?: Permission[] };
-
+/** Whom a viewer may see: the driver scope, and whether one driver is inside it. */
 @Injectable()
-export class DriverScopeService {
+export class AccessService {
   constructor(
     private readonly supervisionRepository: SupervisionRepository,
     private readonly usersService: UsersService,
   ) {}
 
-  async resolve(viewer: ScopeViewer): Promise<DriverScope> {
+  async resolveScope(viewer: Viewer): Promise<DriverScope> {
     if (!viewer.organization || viewer.role === UserRole.SUPER_ADMIN) return { kind: 'none' };
     if (viewer.role === UserRole.DRIVER) {
       return { kind: 'drivers', drivers: [viewer._id], organization: viewer.organization };
@@ -29,8 +29,8 @@ export class DriverScopeService {
   }
 
   /** Is this driver inside the viewer's scope? For a whole-organization scope, the id must be a driver of that organization. */
-  async canSeeDriver(viewer: ScopeViewer, driverId: Types.ObjectId): Promise<boolean> {
-    const scope = await this.resolve(viewer);
+  async canSeeDriver(viewer: Viewer, driverId: Types.ObjectId): Promise<boolean> {
+    const scope = await this.resolveScope(viewer);
     if (scope.kind === 'none') return false;
     if (scope.kind === 'drivers') return scope.drivers.some((d) => d.equals(driverId));
     const driver = await this.usersService.findDriverInOrganization(driverId.toString(), scope.organization.toString());

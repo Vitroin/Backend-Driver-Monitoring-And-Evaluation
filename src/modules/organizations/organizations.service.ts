@@ -16,7 +16,7 @@ import { InviteEmployeeDto } from './dtos/invite-employee.dto';
 import { OrganizationsFactory } from './organization.factory';
 import { OrganizationsRepository } from './organization.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
-import { effectivePermissions, normalizePermissions } from './permissions';
+import { effectivePermissions, normalizePermissions } from '@modules/access';
 import { UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
 
 @Injectable()

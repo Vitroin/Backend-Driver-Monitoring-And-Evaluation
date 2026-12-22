@@ -7,8 +7,8 @@ import { TripsService } from './trips.service';
 describe('TripsService: driver dashboards and scoped lists', () => {
   const tripsRepository = { listTrips: vi.fn() };
   const incidentsService = { getScopedIncidents: vi.fn() };
-  const driverScopeService = { resolve: vi.fn(), canSeeDriver: vi.fn() };
-  const service = new TripsService(tripsRepository as never, incidentsService as never, driverScopeService as never, {} as never);
+  const accessService = { resolveScope: vi.fn(), canSeeDriver: vi.fn() };
+  const service = new TripsService(tripsRepository as never, incidentsService as never, accessService as never, {} as never);
 
   const org = new Types.ObjectId();
   const driverId = new Types.ObjectId();
@@ -26,7 +26,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
   describe('resolveDashboardDriver', () => {
     it('"me" is the logged-in driver', async () => {
       expect(await service.resolveDashboardDriver(driver, 'me')).toBe(driverId.toString());
-      expect(driverScopeService.canSeeDriver).not.toHaveBeenCalled();
+      expect(accessService.canSeeDriver).not.toHaveBeenCalled();
     });
 
     it('"me" is a 404 for staff', async () => {
@@ -34,50 +34,50 @@ describe('TripsService: driver dashboards and scoped lists', () => {
     });
 
     it('returns a driver inside the scope', async () => {
-      driverScopeService.canSeeDriver.mockResolvedValue(true);
+      accessService.canSeeDriver.mockResolvedValue(true);
       expect(await service.resolveDashboardDriver(owner, someone)).toBe(someone);
-      expect(driverScopeService.canSeeDriver).toHaveBeenCalledWith(owner, new Types.ObjectId(someone));
+      expect(accessService.canSeeDriver).toHaveBeenCalledWith(owner, new Types.ObjectId(someone));
     });
 
     it('is a 404 for a driver outside the scope', async () => {
-      driverScopeService.canSeeDriver.mockResolvedValue(false);
+      accessService.canSeeDriver.mockResolvedValue(false);
       await expect(service.resolveDashboardDriver(owner, someone)).rejects.toThrow(NotFoundException);
     });
 
     it('is a 404 for staff without TRIPS_VIEW, before any scope lookup', async () => {
       await expect(service.resolveDashboardDriver(instructor([Permission.DRIVERS_VIEW]), someone)).rejects.toThrow(NotFoundException);
-      expect(driverScopeService.canSeeDriver).not.toHaveBeenCalled();
+      expect(accessService.canSeeDriver).not.toHaveBeenCalled();
     });
 
     it('accepts TRIPS_VIEW implied by EVALUATIONS_MANAGE as stored', async () => {
-      driverScopeService.canSeeDriver.mockResolvedValue(true);
+      accessService.canSeeDriver.mockResolvedValue(true);
       expect(await service.resolveDashboardDriver(instructor([Permission.TRIPS_VIEW, Permission.EVALUATIONS_MANAGE]), someone)).toBe(someone);
     });
   });
 
   describe('listTrips / listIncidents', () => {
     it('filters by the viewer scope', async () => {
-      driverScopeService.resolve.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
       await service.listTrips(owner, listQuery);
       expect(tripsRepository.listTrips).toHaveBeenCalledWith({ organization: org }, listQuery);
     });
 
     it('matches nothing for a "none" scope', async () => {
-      driverScopeService.resolve.mockResolvedValue({ kind: 'none' });
+      accessService.resolveScope.mockResolvedValue({ kind: 'none' });
       await service.listTrips(owner, listQuery);
       expect(tripsRepository.listTrips).toHaveBeenCalledWith({ _id: { $in: [] } }, listQuery);
     });
 
     it('narrows to one visible driver with driverId', async () => {
-      driverScopeService.resolve.mockResolvedValue({ kind: 'organization', organization: org });
-      driverScopeService.canSeeDriver.mockResolvedValue(true);
+      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.canSeeDriver.mockResolvedValue(true);
       await service.listTrips(owner, { ...listQuery, driverId: someone });
       expect(tripsRepository.listTrips).toHaveBeenCalledWith({ organization: org, driver: new Types.ObjectId(someone) }, listQuery);
     });
 
     it('is a 404 when driverId is outside the scope', async () => {
-      driverScopeService.resolve.mockResolvedValue({ kind: 'organization', organization: org });
-      driverScopeService.canSeeDriver.mockResolvedValue(false);
+      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.canSeeDriver.mockResolvedValue(false);
       await expect(service.listTrips(owner, { ...listQuery, driverId: someone })).rejects.toThrow(NotFoundException);
       expect(tripsRepository.listTrips).not.toHaveBeenCalled();
     });
@@ -88,7 +88,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
     });
 
     it('returns pagination', async () => {
-      driverScopeService.resolve.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
       tripsRepository.listTrips.mockResolvedValue({ trips: [], total: 45 });
       const res = await service.listTrips(owner, listQuery);
       expect(res.data.pagination).toEqual({ page: 1, limit: 20, total: 45, totalPages: 3 });
@@ -96,7 +96,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
 
     it('passes the scope filter to the incidents query', async () => {
       const scope = { kind: 'drivers', organization: org, drivers: [driverId] };
-      driverScopeService.resolve.mockResolvedValue(scope);
+      accessService.resolveScope.mockResolvedValue(scope);
       await service.listIncidents(driver, { limit: 5 });
       expect(incidentsService.getScopedIncidents).toHaveBeenCalledWith({ organization: org, driver: { $in: [driverId] } }, { limit: 5 });
     });

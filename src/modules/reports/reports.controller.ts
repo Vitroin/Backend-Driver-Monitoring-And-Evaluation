@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiProduces, ApiResponse } from 
 import { AllowedRoles, CurrentUser } from '@common';
 import { UserRole } from '@common/enums';
 import type { UserDocument } from '@modules/users/user.model';
-import { TRIP_VIEWERS } from '@modules/trips/helpers';
+import { TRIP_VIEWERS } from '@modules/access';
 import { driverParamSchema, type DriverParam } from '@modules/trips/dtos/trips-query.dto';
 import { ReportsService } from './reports.service';
 import { reportLanguageQuerySchema, type ReportQueryDto } from './report-query.dto';

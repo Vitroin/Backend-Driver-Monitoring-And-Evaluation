@@ -6,7 +6,7 @@ import { UsersModule } from '@modules/users/users.module';
 import { SupervisionRepository } from './supervision.repository';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Supervision, SupervisionSchema } from './supervision.model';
-import { DriverScopeService } from './driver-scope.service';
+import { AccessModule } from '@modules/access';
 import { OrganizationDriversController } from './organization-drivers.controller';
 import { OrganizationInstructorsController } from './organization-instructors.controller';
 import { DriversController } from './drivers.controller';
@@ -16,9 +16,9 @@ import { DriversController } from './drivers.controller';
     MongooseModule.forFeature([{ name: Supervision.name, schema: SupervisionSchema }]),
     UsersModule,
     OrganizationsModule,
+    AccessModule,
   ],
   controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, DriversController],
-  providers: [SupervisionService, SupervisionRepository, DriverScopeService],
-  exports: [DriverScopeService],
+  providers: [SupervisionService, SupervisionRepository],
 })
 export class SupervisionModule {}

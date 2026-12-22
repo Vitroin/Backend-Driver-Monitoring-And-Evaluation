@@ -20,7 +20,7 @@ import { Types } from 'mongoose';
 import { faker } from '@faker-js/faker';
 import * as argon2 from 'argon2';
 import { OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
-import { normalizePermissions } from '@modules/organizations/permissions';
+import { normalizePermissions } from '@modules/access/permissions';
 import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import { IncidentType, Permission, TripStatus, UserRole } from '@common/enums';
 import {

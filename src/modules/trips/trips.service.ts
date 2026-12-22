@@ -4,14 +4,11 @@ import { IncidentsService } from '@modules/incidents/incidents.service';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
-import { type TripViewer } from './helpers/trip-access';
 import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
 import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
 import { TripsRepository } from './trips.repository';
-import { DriverScopeService } from '@modules/supervision/driver-scope.service';
-import { inScope, scopeMatch } from '@modules/supervision/driver-scope';
+import { AccessService, canViewTrips, effectivePermissions, inScope, scopeMatch, type Viewer } from '@modules/access';
 import type { IncidentsListQueryDto, TripsListQueryDto } from './dtos/trips-query.dto';
-import { effectivePermissions } from '@modules/organizations/permissions';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import type { ReviewEventDto } from './dtos/review-event.dto';
 
@@ -20,13 +17,13 @@ export class TripsService {
   constructor(
     private readonly tripsRepository: TripsRepository,
     private readonly incidentsService: IncidentsService,
-    private readonly driverScopeService: DriverScopeService,
+    private readonly accessService: AccessService,
     private readonly transactions: TransactionService,
   ) {}
 
   //---------- used by the Trip Dashboard ----------
   async getTelemetry(
-    viewer: TripViewer,
+    viewer: Viewer,
     tripId: Types.ObjectId,
   ): Promise<
     DataResponseDto<{ speeds: SpeedPointDto[]; accelerations: AccelerationPointDto[]; steerings: SteeringPointDto[] }>
@@ -45,7 +42,7 @@ export class TripsService {
   }
 
   //---------- Used By the Trip Report Dashboard's ----------------
-  async getTrip(viewer: TripViewer, tripId: Types.ObjectId): Promise<DataResponseDto<TripOverallDto>> {
+  async getTrip(viewer: Viewer, tripId: Types.ObjectId): Promise<DataResponseDto<TripOverallDto>> {
     await this.findViewableTrip(viewer, tripId);
 
     const trip = await this.tripsRepository.findByIdWithDriver(tripId);
@@ -79,7 +76,7 @@ export class TripsService {
     };
   }
 
-  async incidentAnalysis(viewer: TripViewer, tripId: Types.ObjectId) {
+  async incidentAnalysis(viewer: Viewer, tripId: Types.ObjectId) {
     await this.findViewableTrip(viewer, tripId);
 
     // Events dismissed as false detections don't count, so the breakdown matches the score
@@ -170,7 +167,7 @@ export class TripsService {
 
   // A driving school reviews with EVALUATIONS_MANAGE, a fleet with INCIDENTS_MANAGE (to mark false detections).
   // Marking an event FALSE_POSITIVE takes it out of the trip's score, so the trip is re-scored here.
-  async reviewEvent(viewer: TripViewer, incidentId: Types.ObjectId, dto: ReviewEventDto) {
+  async reviewEvent(viewer: Viewer, incidentId: Types.ObjectId, dto: ReviewEventDto) {
     const held = effectivePermissions(viewer);
     if (!held.includes(Permission.EVALUATIONS_MANAGE) && !held.includes(Permission.INCIDENTS_MANAGE)) {
       throw new ForbiddenException('You are not allowed to do this');
@@ -202,15 +199,13 @@ export class TripsService {
 
   // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed.
   // Drivers see their own trips; staff also need TRIPS_VIEW, so insurers (never offered it) see none.
-  private async findViewableTrip(viewer: TripViewer, tripId: Types.ObjectId) {
+  private async findViewableTrip(viewer: Viewer, tripId: Types.ObjectId) {
     const [trip, scope] = await Promise.all([
       this.tripsRepository.findMapTrip(tripId),
-      this.driverScopeService.resolve(viewer),
+      this.accessService.resolveScope(viewer),
     ]);
     if (!trip) throw new NotFoundException('Trip not found');
-    const staffWithoutTrips =
-      viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW);
-    if (staffWithoutTrips || !inScope(scope, trip)) throw new NotFoundException('Trip not found');
+    if (!canViewTrips(viewer) || !inScope(scope, trip)) throw new NotFoundException('Trip not found');
     return trip;
   }
 
@@ -218,22 +213,20 @@ export class TripsService {
    * The driver whose dashboard is asked for. "me" is the logged-in driver. Otherwise drivers may only name
    * themselves, and staff need TRIPS_VIEW and the driver inside their DriverScope. Anything else is a 404.
    */
-  async resolveDashboardDriver(viewer: TripViewer, driverId: string): Promise<string> {
+  async resolveDashboardDriver(viewer: Viewer, driverId: string): Promise<string> {
     if (driverId === 'me') {
       if (viewer.role !== UserRole.DRIVER) throw new NotFoundException('Driver not found');
       return viewer._id.toString();
     }
 
-    const staffWithoutTrips =
-      viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW);
-    if (staffWithoutTrips || !(await this.driverScopeService.canSeeDriver(viewer, new Types.ObjectId(driverId)))) {
+    if (!canViewTrips(viewer) || !(await this.accessService.canSeeDriver(viewer, new Types.ObjectId(driverId)))) {
       throw new NotFoundException('Driver not found');
     }
     return driverId;
   }
 
   /** Trips the viewer can see across their scope (or one driver in it), sorted and paginated. */
-  async listTrips(viewer: TripViewer, { driverId, ...query }: TripsListQueryDto) {
+  async listTrips(viewer: Viewer, { driverId, ...query }: TripsListQueryDto) {
     const match = await this.listMatch(viewer, driverId);
     const { trips, total } = await this.tripsRepository.listTrips(match, query);
     return {
@@ -246,7 +239,7 @@ export class TripsService {
   }
 
   /** Incidents across the viewer's scope (or one driver in it), each with the driver's name. */
-  async listIncidents(viewer: TripViewer, { driverId, ...query }: IncidentsListQueryDto) {
+  async listIncidents(viewer: Viewer, { driverId, ...query }: IncidentsListQueryDto) {
     const match = await this.listMatch(viewer, driverId);
     return this.incidentsService.getScopedIncidents(match, query);
   }
@@ -255,11 +248,11 @@ export class TripsService {
    * The filter for a list: the viewer's DriverScope, narrowed to one driver if asked (404 if that driver isn't
    * visible). Staff need TRIPS_VIEW; drivers always see only themselves.
    */
-  private async listMatch(viewer: TripViewer, driverId?: string): Promise<Record<string, unknown>> {
-    if (viewer.role !== UserRole.DRIVER && !effectivePermissions(viewer).includes(Permission.TRIPS_VIEW)) {
+  private async listMatch(viewer: Viewer, driverId?: string): Promise<Record<string, unknown>> {
+    if (!canViewTrips(viewer)) {
       throw new ForbiddenException('Needs trips_view');
     }
-    const match = scopeMatch(await this.driverScopeService.resolve(viewer));
+    const match = scopeMatch(await this.accessService.resolveScope(viewer));
     if (driverId) match.driver = new Types.ObjectId(await this.resolveDashboardDriver(viewer, driverId));
     return match;
   }

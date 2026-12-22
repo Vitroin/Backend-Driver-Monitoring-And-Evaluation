@@ -9,7 +9,7 @@ import { TripsController } from './trips.controller';
 import { Trip, TripSchema } from './trips.model';
 import { TripsRepository } from './trips.repository';
 import { TripsService } from './trips.service';
-import { SupervisionModule } from '@modules/supervision/supervision.module';
+import { AccessModule } from '@modules/access';
 import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
 import { EventReviewController } from './event-review.controller';
 import { DriverDashboardController } from './driver-dashboard.controller';
@@ -22,7 +22,7 @@ import { ScopedListsController } from './scoped-lists.controller';
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
     ]),
     IncidentsModule,
-    SupervisionModule,
+    AccessModule,
     TransactionsModule,
   ],
   controllers: [TripsController, TripMapController, EventReviewController, DriverDashboardController, ScopedListsController],

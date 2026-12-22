@@ -1,7 +1,6 @@
 import { BaseResponseSchema, CurrentUser } from '@common';
-import { RequiredPermissions } from '@common/decorators/require-permissions.decorator';
 import { Permission } from '@common/enums';
-import { PermissionsGuard } from '@modules/auth/guards/permissions.guard';
+import { PermissionsGuard, RequiredPermissions } from '@modules/access';
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { minutes, Throttle } from '@nestjs/throttler';

@@ -21,7 +21,7 @@ import * as argon2 from 'argon2';
 import { User } from '@modules/users/user.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
-import { normalizePermissions } from '@modules/organizations/permissions';
+import { normalizePermissions } from '@modules/access/permissions';
 import { Permission, UserRole } from '@common/enums';
 import {
   assertCanSeed,

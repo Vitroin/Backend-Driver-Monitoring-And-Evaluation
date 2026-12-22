@@ -1,12 +1,12 @@
 import { Permission, UserRole } from '@common/enums';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DriverScopeService } from './driver-scope.service';
+import { AccessService } from './access.service';
 
-describe('DriverScopeService', () => {
+describe('AccessService', () => {
   const supervisionRepository = { findDriverIds: vi.fn() };
   const usersService = { findDriverInOrganization: vi.fn() };
-  const service = new DriverScopeService(supervisionRepository as never, usersService as never);
+  const service = new AccessService(supervisionRepository as never, usersService as never);
 
   const org = new Types.ObjectId();
   const driver = new Types.ObjectId();
@@ -15,28 +15,28 @@ describe('DriverScopeService', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
-  describe('resolve', () => {
+  describe('resolveScope', () => {
     it('gives a super admin and a user without organization no scope', async () => {
-      expect(await service.resolve({ _id: driver, role: UserRole.SUPER_ADMIN, organization: org })).toEqual({ kind: 'none' });
-      expect(await service.resolve({ _id: driver, role: UserRole.DRIVER, organization: null })).toEqual({ kind: 'none' });
+      expect(await service.resolveScope({ _id: driver, role: UserRole.SUPER_ADMIN, organization: org })).toEqual({ kind: 'none' });
+      expect(await service.resolveScope({ _id: driver, role: UserRole.DRIVER, organization: null })).toEqual({ kind: 'none' });
     });
 
     it('limits a driver to themselves', async () => {
-      expect(await service.resolve({ _id: driver, role: UserRole.DRIVER, organization: org })).toEqual({
+      expect(await service.resolveScope({ _id: driver, role: UserRole.DRIVER, organization: org })).toEqual({
         kind: 'drivers', drivers: [driver], organization: org,
       });
     });
 
     it('gives owners and staff with DRIVERS_VIEW the whole organization', async () => {
-      expect(await service.resolve(staff(UserRole.SCHOOL_ADMINISTRATOR))).toEqual({ kind: 'organization', organization: org });
-      expect(await service.resolve(staff(UserRole.DRIVER_INSTRUCTOR, [Permission.DRIVERS_VIEW]))).toEqual({ kind: 'organization', organization: org });
+      expect(await service.resolveScope(staff(UserRole.SCHOOL_ADMINISTRATOR))).toEqual({ kind: 'organization', organization: org });
+      expect(await service.resolveScope(staff(UserRole.DRIVER_INSTRUCTOR, [Permission.DRIVERS_VIEW]))).toEqual({ kind: 'organization', organization: org });
       expect(supervisionRepository.findDriverIds).not.toHaveBeenCalled();
     });
 
     it('limits other staff to the drivers assigned to them', async () => {
       supervisionRepository.findDriverIds.mockResolvedValue([driver]);
       const viewer = staff(UserRole.DRIVER_INSTRUCTOR, [Permission.TRIPS_VIEW]);
-      expect(await service.resolve(viewer)).toEqual({ kind: 'drivers', drivers: [driver], organization: org });
+      expect(await service.resolveScope(viewer)).toEqual({ kind: 'drivers', drivers: [driver], organization: org });
       expect(supervisionRepository.findDriverIds).toHaveBeenCalledWith(viewer._id, org);
     });
   });

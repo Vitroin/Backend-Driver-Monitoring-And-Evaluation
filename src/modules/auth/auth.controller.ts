@@ -115,7 +115,9 @@ export class AuthController {
 
   @ApiOperation({
     summary: 'Email a password reset link',
-    description: 'Always returns 200, whether or not the account exists.',
+    description:
+      'Always returns 200, whether or not the account exists. Within 60 seconds of the last code for the same ' +
+      'account no new email is sent (the earlier code stays valid), and the reply is the same.',
   })
   @ApiResponse({ status: 200, standardSchema: messageResponse })
   @ApiResponse({ status: 429, description: 'Too many requests from this client' })
@@ -164,6 +166,7 @@ export class AuthController {
   })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(changePasswordDataSchema) })
   @ApiResponse({ status: 403, description: 'Current password is incorrect, or OTP missing/invalid' })
+  @ApiResponse({ status: 429, description: 'Super admins: a new OTP was asked for within 60 seconds of the last one' })
   @Throttle(STRICT_THROTTLE)
   @Patch('change-password')
   changePassword(@Body({ schema: changePasswordSchema }) dto: ChangePasswordDto, @CurrentUser('id') userId: string) {

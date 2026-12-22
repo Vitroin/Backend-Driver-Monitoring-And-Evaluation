@@ -1,5 +1,6 @@
 import { Permission, UserRole } from '@common/enums';
-import { OrganizationTypes } from './organizations.enum';
+// Only the enum (a plain value), never OrganizationsModule: AccessModule must not depend on the modules that use it
+import { OrganizationTypes } from '@modules/organizations/organizations.enum';
 
 const { DRIVING_SCHOOL, FLEET_COMPANY, INSURANCE_COMPANY } = OrganizationTypes;
 
@@ -76,4 +77,9 @@ export function effectivePermissions(user: { role: UserRole; permissions?: Permi
   }
 
   return user.permissions ?? [];
+}
+
+/** Drivers always see their own trips; staff need TRIPS_VIEW (which trips is then up to the driver scope). */
+export function canViewTrips(user: { role: UserRole; permissions?: Permission[] }): boolean {
+  return user.role === UserRole.DRIVER || effectivePermissions(user).includes(Permission.TRIPS_VIEW);
 }

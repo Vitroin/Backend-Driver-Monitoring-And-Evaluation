@@ -1,7 +1,7 @@
 import { AuthenticatedRequest } from '@common';
 import { Reflector } from '@nestjs/core';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { effectivePermissions } from './permissions';
+import { effectivePermissions } from '../permissions';
 import { RequiredPermissions } from './require-permissions.decorator';
 
 @Injectable()

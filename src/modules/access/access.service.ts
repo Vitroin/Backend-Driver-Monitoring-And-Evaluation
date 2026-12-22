@@ -4,9 +4,8 @@ import { Types } from 'mongoose';
 // The supervisions collection belongs to SupervisionModule; AccessModule only reads it to work out a scope
 import { SupervisionRepository } from '@modules/supervision/supervision.repository';
 import { UsersService } from '@modules/users/users.service';
-import { DriverScope } from './driver-scope';
 import { effectivePermissions } from './permissions';
-import type { Viewer } from './viewer';
+import { DriverScope, type Viewer } from './scope';
 
 /** Whom a viewer may see: the driver scope, and whether one driver is inside it. */
 @Injectable()

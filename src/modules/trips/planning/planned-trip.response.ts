@@ -12,6 +12,10 @@ export const plannedTripSchema = z.object({
     .nullable(),
   vehicleId: objectIdSchema.nullable().meta({ example: '6ad24e609609bf3649c97cdf' }),
   vehicle: z.string().meta({ description: "The vehicle's label when the trip was planned", example: 'Van 3' }),
+  cargo: z
+    .object({ description: z.string().nullable(), weightKg: z.number().nullable(), hazardous: z.boolean() })
+    .nullable()
+    .meta({ example: { description: 'Cleaning supplies', weightKg: 800, hazardous: false } }),
   speedLimitKmh: z.number().nullable().meta({ description: "The vehicle's limit, or the organization's", example: 80 }),
 });
 export type PlannedTripDto = z.infer<typeof plannedTripSchema>;

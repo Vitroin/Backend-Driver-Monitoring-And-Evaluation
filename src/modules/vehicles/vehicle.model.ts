@@ -1,4 +1,4 @@
-import { VehicleStatus } from '@common/enums';
+import { VehicleStatus, VehicleType } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
@@ -36,6 +36,23 @@ export class Vehicle {
   // Used instead of the organization's speed limit on this vehicle's trips; null = use the organization's
   @Prop({ type: Number, default: null, min: 5, max: 120 })
   speedLimitKmh: number | null;
+
+  @Prop({ type: String, enum: VehicleType, default: null })
+  type: VehicleType | null;
+
+  // ---------- checked when a trip is planned (planning/trip-safety.ts); null = not entered, not checked ----------
+  @Prop({ type: Number, default: null, min: 1 })
+  maxLoadKg: number | null;
+
+  @Prop({ type: Boolean, default: false })
+  hazmatApproved: boolean;
+
+  // Calendar dates, YYYY-MM-DD: the last day the paper is valid
+  @Prop({ type: String, default: null })
+  registrationExpiresOn: string | null;
+
+  @Prop({ type: String, default: null })
+  insuranceExpiresOn: string | null;
 
   createdAt: Date;
   updatedAt: Date;

@@ -22,7 +22,7 @@ export class TripPlanningRepository extends BaseRepository<Trip> {
 
   findWithDriver(_id: Types.ObjectId) {
     return this.model
-      .findById(_id, 'code status startedAt vehicle vehicleId speedLimitKmh driver')
+      .findById(_id, 'code status startedAt vehicle vehicleId cargo speedLimitKmh driver')
       .populate<{ driver: { _id: Types.ObjectId; fullName: string } | null }>('driver', 'fullName')
       .lean()
       .exec();

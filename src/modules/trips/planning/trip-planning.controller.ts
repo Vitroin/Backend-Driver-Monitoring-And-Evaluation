@@ -26,18 +26,18 @@ export class TripPlanningController {
     description: "The speed limit is the vehicle's own, or the organization's if it has none.",
   })
   @ApiResponse({ status: 201, standardSchema: BaseResponseSchema(plannedTripSchema) })
-  @ApiResponse({ status: 422, description: 'Driver not visible to you or deactivated, or vehicle not found or not active' })
+  @ApiResponse({ status: 422, description: 'Driver or vehicle not found or not usable, or the trip breaks a safety rule (the message lists each one)' })
   @Post()
   plan(@CurrentUser() viewer: UserDocument, @Body({ schema: planTripSchema }) dto: PlanTripDto) {
     return this.planningService.plan(viewer, dto);
   }
 
-  @ApiOperation({ summary: "Change a planned trip's driver, vehicle or start time" })
+  @ApiOperation({ summary: "Change a planned trip's driver, vehicle, start time or cargo" })
   @ApiParam({ name: 'tripId', type: String, example: '9f3175354c863c635b87ad30' })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(plannedTripSchema) })
   @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
   @ApiResponse({ status: 409, description: 'The trip has already started' })
-  @ApiResponse({ status: 422, description: 'Driver not visible to you or deactivated, or vehicle not found or not active' })
+  @ApiResponse({ status: 422, description: 'Driver or vehicle not found or not usable, or the trip breaks a safety rule (the message lists each one)' })
   @Patch(':tripId')
   update(
     @CurrentUser() viewer: UserDocument,

@@ -13,6 +13,7 @@ import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organi
 import { MessageResponseDto } from '@common';
 import { UserRole } from '@common/enums';
 import type { RegisterDriverDto } from './register-driver.dto';
+import type { UpdateDriverDto } from './update-driver.dto';
 import { AccessService, type Viewer } from '@modules/access';
 
 @Injectable()
@@ -110,6 +111,14 @@ export class SupervisionService {
     return found.map((employee) => ({ _id: employee._id, name: employee.fullName }));
   }
 
+  /** Changes what a driver may drive: their license date and hazardous goods qualification. */
+  async updateDriver(organizationId: Types.ObjectId, driverId: Types.ObjectId, dto: UpdateDriverDto) {
+    const driver = await this.usersService.updateDriver(driverId.toString(), organizationId.toString(), dto);
+    if (!driver) throw new NotFoundException('Driver not found in this organization');
+    const { _id, fullName, licenseExpiresOn, hazmatQualified } = driver;
+    return { message: 'Driver updated', data: { _id, name: fullName, licenseExpiresOn, hazmatQualified } };
+  }
+
   /**
    * The organization's driver registry (trainees in a driving school), by name. A driving school gives each
    * trainee's one instructor; a fleet the managers each driver is assigned to.
@@ -148,6 +157,8 @@ export class SupervisionService {
           status: driver.status,
           instructor: isSchool ? (supervisors[0] ?? null) : null, // driving schools: exactly one, or none yet
           managers: isSchool ? [] : supervisors, // fleets: any number
+          licenseExpiresOn: driver.licenseExpiresOn,
+          hazmatQualified: driver.hazmatQualified,
           createdAt: driver.get('createdAt') as Date,
         };
       }),

@@ -6,7 +6,7 @@
  *   bun run seed          # nest build && node dist/database/scripts/seed.js
  *   bun run seed:fresh    # same, with --fresh (replaces previously seeded data)
  *
- * Seeds: organizations, users (owners, instructors, analysts, drivers), supervisions, trips, incidents.
+ * Seeds: organizations, users (owners, instructors, analysts, drivers), supervisions, vehicles, trips, incidents.
  * Each organization's owner has its OWNER_ROLES role. The first instructor and analyst see every driver
  * (DRIVERS_VIEW); the others see only the drivers assigned to them. Learners have exactly one instructor.
  * The super admin is not seeded here — use `bun run seed:super-admin`.
@@ -37,6 +37,7 @@ import {
   makeGeoFaker,
   mkOrganization,
   mkUser,
+  mkVehicle,
   pickPointsDeducted,
   pickSeverity,
   runSeedTransaction,
@@ -46,6 +47,7 @@ import {
   SeedScope,
   SeedSupervision,
   SeedUser,
+  SeedVehicle,
 } from '../seed/seed-kit';
 
 // ---------------------------------------------------------------------------
@@ -77,8 +79,6 @@ const INSTRUCTOR_PERMISSIONS: Permission[][] = [
 const ANALYST_PERMISSIONS: Permission[][] = [[DRIVERS_VIEW, TRIPS_MANAGE, INCIDENTS_MANAGE], [TRIPS_VIEW]];
 const permissionsFor = (sets: Permission[][], i: number, type: OrganizationTypes) =>
   normalizePermissions(sets[Math.min(i, sets.length - 1)], type);
-
-const mkVehicle = () => `${faker.vehicle.manufacturer()} ${faker.vehicle.model()} (${faker.vehicle.vrm()})`;
 
 // ---------------------------------------------------------------------------
 // Plan: every document, with every id, before anything is written
@@ -138,13 +138,17 @@ function buildPlan(passwordHash: string) {
     return driver;
   });
 
-  // ---------------- Trips + Incidents ----------------
+  // ---------------- Vehicles + Trips + Incidents ----------------
+  const vehicles: SeedVehicle[] = []; // one per driver, owned by the driver's organization
   const trips: Record<string, unknown>[] = [];
   const incidents: Record<string, unknown>[] = [];
   let nextTripCode = CONFIG.firstTripCode;
 
   for (const driver of drivers) {
-    const vehicle = mkVehicle();
+    const number = vehicles.filter((v) => v.organization.equals(driver.organization)).length + 1;
+    const vehicle = mkVehicle(driver.organization, number, faker.vehicle.manufacturer(), faker.vehicle.model());
+    vehicles.push(vehicle);
+    faker.vehicle.vrm(); // unused, but keeps the faker sequence below (trips, scores) as it was
     const tripCount = faker.number.int(CONFIG.tripsPerDriver);
 
     for (let t = 0; t < tripCount; t++) {
@@ -192,7 +196,8 @@ function buildPlan(passwordHash: string) {
         code,
         driver: driver._id,
         organization: driver.organization, // copied from the driver, as Trip.organization requires
-        vehicle,
+        vehicle: vehicle.label,
+        vehicleId: vehicle._id,
         status: TripStatus.COMPLETED,
         startedAt,
         speedLimitKmh,
@@ -212,7 +217,8 @@ function buildPlan(passwordHash: string) {
       code,
       driver: driver._id,
       organization: driver.organization,
-      vehicle,
+      vehicle: vehicle.label,
+      vehicleId: vehicle._id,
       status: TripStatus.PLANNED,
       startedAt: faker.date.soon({ days: 7 }),
       speedLimitKmh: faker.helpers.arrayElement([60, 80, 100]),
@@ -246,7 +252,7 @@ function buildPlan(passwordHash: string) {
     trips: trips.map((trip) => trip._id as Types.ObjectId),
     incidents: incidents.map((incident) => incident._id as Types.ObjectId),
   };
-  return { organizations, users, instructors, supervisions, trips, incidents, scope };
+  return { organizations, users, instructors, supervisions, vehicles, trips, incidents, scope };
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +284,8 @@ async function seed() {
     const { removed } = await runSeedTransaction(context, { fresh, existing, seeded: plan.scope }, async () => {
       // organizations, then users, then supervisions, then owners
       await insertOrganizationsAndUsers(models, { ...plan, users: [...plan.users, ...plan.instructors] });
-      await models.trip.insertMany(plan.trips); // then trips, which point at both
+      await models.vehicle.insertMany(plan.vehicles);
+      await models.trip.insertMany(plan.trips); // then trips, which point at all of these
       await models.incident.insertMany(plan.incidents); // then incidents, which point at trips and drivers
     });
 
@@ -290,6 +297,7 @@ async function seed() {
       organizations: plan.organizations.length,
       users: plan.users.length + plan.instructors.length,
       supervisions: plan.supervisions.length,
+      vehicles: plan.vehicles.length,
       trips: plan.trips.length,
       incidents: plan.incidents.length,
     });

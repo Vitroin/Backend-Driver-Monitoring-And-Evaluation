@@ -26,6 +26,20 @@ export class TripDecision {
 }
 export const TripDecisionSchema = SchemaFactory.createForClass(TripDecision);
 
+/** What the vehicle carries. */
+@Schema({ _id: false })
+export class TripCargo {
+  @Prop({ type: String, default: null })
+  description: string | null;
+
+  @Prop({ type: Number, default: null, min: 0 })
+  weightKg: number | null;
+
+  @Prop({ type: Boolean, default: false })
+  hazardous: boolean;
+}
+export const TripCargoSchema = SchemaFactory.createForClass(TripCargo);
+
 @Schema()
 export class TripSpeeds {
   time: string;
@@ -75,6 +89,10 @@ export class Trip {
   // null for trips from before vehicles existed
   @Prop({ type: SchemaTypes.ObjectId, ref: Vehicle.name, default: null })
   vehicleId: Types.ObjectId | null;
+
+  // null = no cargo
+  @Prop({ type: TripCargoSchema, default: null })
+  cargo: TripCargo | null;
 
   @Prop({ required: true, type: String, enum: TripStatus, default: TripStatus.PLANNED })
   status: TripStatus;

@@ -105,7 +105,7 @@ export class UsersService {
         role: { $in: roles },
         ...(!includeInactive && { status: { $ne: UserStatus.INACTIVE } }),
       },
-      { fullName: 1, email: 1, status: 1, createdAt: 1 },
+      { fullName: 1, email: 1, status: 1, createdAt: 1, licenseExpiresOn: 1, hazmatQualified: 1 },
       { sort: { fullName: 1 } },
     );
   }
@@ -139,6 +139,14 @@ export class UsersService {
 
   findDriverInOrganization(driverId: string, organizationId: string) {
     return this.usersRepository.findOne({ _id: driverId, organization: organizationId, role: UserRole.DRIVER });
+  }
+
+  /** Changes a driver's license date or hazardous goods qualification; null if there is no such driver. */
+  updateDriver(driverId: string, organizationId: string, fields: { licenseExpiresOn?: string | null; hazmatQualified?: boolean }) {
+    return this.usersRepository.updateOne(
+      { _id: driverId, organization: organizationId, role: UserRole.DRIVER },
+      { $set: fields },
+    );
   }
 
   async createUser(dto: CreateUserDto, hashedPassword: string) {

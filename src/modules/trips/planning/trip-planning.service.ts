@@ -6,16 +6,16 @@ import { UsersService } from '@modules/users/users.service';
 import { VehiclesService } from '@modules/vehicles/vehicles.service';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Types } from 'mongoose';
-import type { Trip } from '../trips.model';
 import { TripsService } from '../trips.service';
 import type { PlanTripDto, UpdatePlannedTripDto } from './dtos';
 import type { PlannedTripDto } from './planned-trip.response';
 import { TripCounterRepository } from './trip-counter.repository';
 import { TripPlanningRepository } from './trip-planning.repository';
+import { safetyProblems } from './trip-safety';
 
 /**
  * Trips that haven't started: plan, change, cancel. The controller checks TRIPS_MANAGE; here the driver must be in
- * the viewer's scope and the vehicle must be an active one of the same organization.
+ * the viewer's scope, the vehicle an active one of the same organization, and both allowed to do the trip.
  */
 @Injectable()
 export class TripPlanningService {
@@ -33,25 +33,26 @@ export class TripPlanningService {
     const { organization } = viewer;
     if (!organization) throw new NotFoundException('Organization not found');
 
-    const driver = await this.requireDriver(viewer, organization, dto.driverId);
-    const vehicle = await this.vehicleFields(organization, dto.vehicleId);
-    const { _id: tripId } = await this.planningRepository.create({
-      code: await this.tripCounterRepository.nextCode(),
-      organization,
-      driver,
-      ...vehicle,
-      startedAt: dto.startedAt,
-    });
+    const fields = await this.checkedFields(viewer, organization, dto);
+    const code = await this.tripCounterRepository.nextCode();
+    const { _id: tripId } = await this.planningRepository.create({ ...fields, code, organization });
     return { message: 'Trip planned', data: await this.toResponse(tripId) };
   }
 
+  /** The fields that weren't sent keep their value, and the whole trip is checked again. */
   async update(viewer: Viewer, tripId: Types.ObjectId, dto: UpdatePlannedTripDto): Promise<DataResponseDto<PlannedTripDto>> {
     const { organization } = await this.requirePlanned(viewer, tripId);
+    const trip = await this.planningRepository.findById(tripId.toString());
+    if (!trip) throw new NotFoundException('Trip not found');
 
-    const fields: Partial<Trip> = {};
-    if (dto.driverId) fields.driver = await this.requireDriver(viewer, organization, dto.driverId);
-    if (dto.vehicleId) Object.assign(fields, await this.vehicleFields(organization, dto.vehicleId));
-    if (dto.startedAt) fields.startedAt = dto.startedAt;
+    const vehicleId = dto.vehicleId ?? trip.vehicleId?.toString();
+    if (!vehicleId) throw new UnprocessableEntityException('Choose a vehicle for this trip');
+    const fields = await this.checkedFields(viewer, organization, {
+      driverId: dto.driverId ?? trip.driver.toString(),
+      vehicleId,
+      startedAt: dto.startedAt ?? trip.startedAt,
+      cargo: dto.cargo === undefined ? trip.cargo : dto.cargo,
+    });
 
     if (!(await this.planningRepository.updatePlanned(tripId, fields))) this.throwNotPlanned();
     return { message: 'Trip updated', data: await this.toResponse(tripId) };
@@ -74,25 +75,34 @@ export class TripPlanningService {
     throw new ConflictException('Only a planned trip can be changed or cancelled');
   }
 
-  /** The driver's id, if they are in the viewer's scope and their account isn't deactivated. */
-  private async requireDriver(viewer: Viewer, organization: Types.ObjectId, driverId: string): Promise<Types.ObjectId> {
+  /** The trip's fields, once the driver and vehicle are found and allowed to do it (422 with every reason if not). */
+  private async checkedFields(viewer: Viewer, organization: Types.ObjectId, { driverId, vehicleId, startedAt, cargo = null }: PlanTripDto) {
+    const [driver, vehicle] = await Promise.all([
+      this.requireDriver(viewer, organization, driverId),
+      this.vehiclesService.requireActive(organization, vehicleId),
+    ]);
+    const problems = safetyProblems({ driver, vehicle, cargo, startedAt });
+    if (problems.length) throw new UnprocessableEntityException(problems.join('. '));
+
+    return {
+      driver: driver._id,
+      vehicleId: vehicle._id,
+      vehicle: vehicle.label, // its label now, so a later rename doesn't change this trip
+      speedLimitKmh: vehicle.speedLimitKmh ?? (await this.organizationSpeedLimit(organization)),
+      startedAt,
+      cargo,
+    };
+  }
+
+  /** The driver, if they are in the viewer's scope and their account isn't deactivated. */
+  private async requireDriver(viewer: Viewer, organization: Types.ObjectId, driverId: string) {
     const [visible, driver] = await Promise.all([
       this.accessService.canSeeDriver(viewer, new Types.ObjectId(driverId)),
       this.usersService.findDriverInOrganization(driverId, organization.toString()),
     ]);
     if (!visible || !driver) throw new UnprocessableEntityException('Driver not found');
     if (driver.status === UserStatus.INACTIVE) throw new UnprocessableEntityException('This driver is deactivated');
-    return driver._id;
-  }
-
-  /** What a trip stores about its vehicle: the link, its label at the time, and the speed limit that applies. */
-  private async vehicleFields(organization: Types.ObjectId, vehicleId: string) {
-    const vehicle = await this.vehiclesService.requireActive(organization, vehicleId);
-    return {
-      vehicleId: vehicle._id,
-      vehicle: vehicle.label,
-      speedLimitKmh: vehicle.speedLimitKmh ?? (await this.organizationSpeedLimit(organization)),
-    };
+    return driver;
   }
 
   private async organizationSpeedLimit(organizationId: Types.ObjectId): Promise<number> {
@@ -112,6 +122,7 @@ export class TripPlanningService {
       driver: trip.driver && { _id: trip.driver._id.toString(), name: trip.driver.fullName },
       vehicleId: trip.vehicleId?.toString() ?? null,
       vehicle: trip.vehicle,
+      cargo: trip.cargo ?? null,
       speedLimitKmh: trip.speedLimitKmh,
     };
   }

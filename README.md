@@ -607,7 +607,7 @@ All seed scripts run through the Nest build (`nest build && node dist/...`), not
 bun run seed:super-admin <username> <email> <password> "<Full Name>"
 
 # 2. Demo data: one driving school + one fleet company, 2 instructors, 2 fleet analysts,
-#    8 drivers (half trainees, half fleet drivers) with supervisions, 3–6 trips per driver, 0–8 incidents per trip
+#    8 drivers (half trainees, half fleet drivers) with supervisions, one vehicle per driver, 3–6 trips per driver, 0–8 incidents per trip
 bun run seed           # add (refuses to start if the seeded data is already there)
 bun run seed:fresh     # replace the previously seeded data
 
@@ -623,7 +623,10 @@ bun run seed:incidents -- --trip=T-90001              # one trip
 bun run seed:incidents -- --driver=driver1@sdems.dev  # one driver's trips
 bun run seed:incidents -- --count=5 --seed=7          # exactly 5 per trip, repeatable
 
-# 5. Read-only check of every reference in the database (seeded and real data)
+# 5. One time, for trips from before vehicles existed: adds their vehicles and links them. Deletes nothing
+bun run seed:link-vehicles
+
+# 6. Read-only check of every reference in the database (seeded and real data)
 bun run seed:verify
 ```
 

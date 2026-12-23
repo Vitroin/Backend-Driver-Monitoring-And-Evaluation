@@ -12,6 +12,7 @@
     "seed:organizations": "nest build && node dist/database/scripts/seed-organizations.js",
     "seed:organizations:fresh": "nest build && node dist/database/scripts/seed-organizations.js --fresh",
     "seed:super-admin": "nest build && node dist/database/scripts/seed-super-admin.js",
+    "seed:link-vehicles": "nest build && node dist/database/scripts/link-vehicles.js",
     "seed:verify": "nest build && node dist/database/scripts/verify-seed.js",
     "build": "nest build",
     "deploy": "nest deploy",

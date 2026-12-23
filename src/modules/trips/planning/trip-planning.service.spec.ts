@@ -28,7 +28,7 @@ describe('TripPlanningService', () => {
   };
   const dto = { driverId: driverId.toString(), vehicleId: vehicleId.toString(), startedAt };
 
-  const planning = { create: vi.fn(), updatePlanned: vi.fn(), deletePlanned: vi.fn(), findWithDriver: vi.fn() };
+  const planning = { create: vi.fn(), findById: vi.fn(), updatePlanned: vi.fn(), deletePlanned: vi.fn(), findWithDriver: vi.fn() };
   const counter = { nextCode: vi.fn() };
   const trips = { findViewableTrip: vi.fn() };
   const access = { canSeeDriver: vi.fn() };
@@ -48,6 +48,7 @@ describe('TripPlanningService', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     planning.create.mockResolvedValue({ _id: tripId });
+    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo: null });
     planning.updatePlanned.mockResolvedValue({ _id: tripId });
     planning.deletePlanned.mockResolvedValue({ _id: tripId });
     planning.findWithDriver.mockResolvedValue(row);
@@ -69,6 +70,7 @@ describe('TripPlanningService', () => {
       vehicle: 'Van 1',
       speedLimitKmh: 55,
       startedAt,
+      cargo: null,
     });
     expect(data).toMatchObject({ _id: tripId.toString(), driver: { name: 'Youssef Nabil' } });
   });
@@ -91,15 +93,43 @@ describe('TripPlanningService', () => {
     expect(planning.create).not.toHaveBeenCalled();
   });
 
-  it('changes only the fields sent', async () => {
-    await service.update(viewer, tripId, { startedAt });
-    expect(planning.updatePlanned).toHaveBeenCalledWith(tripId, { startedAt });
+  it('keeps the fields that were not sent', async () => {
+    const cargo = { description: null, weightKg: 300, hazardous: false };
+    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo });
+    const later = new Date(startedAt.getTime() + 60 * 60 * 1000);
+    await service.update(viewer, tripId, { startedAt: later });
+    expect(planning.updatePlanned).toHaveBeenCalledWith(
+      tripId,
+      expect.objectContaining({ driver: driverId, vehicleId, cargo, startedAt: later }),
+    );
+  });
+
+  it('removes the cargo with null', async () => {
+    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo: { weightKg: 300 } });
+    await service.update(viewer, tripId, { cargo: null });
+    expect(planning.updatePlanned).toHaveBeenCalledWith(tripId, expect.objectContaining({ cargo: null }));
   });
 
   it('takes the label and speed limit of a new vehicle', async () => {
     vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 2', speedLimitKmh: 90 });
     await service.update(viewer, tripId, { vehicleId: vehicleId.toString() });
-    expect(planning.updatePlanned).toHaveBeenCalledWith(tripId, { vehicleId, vehicle: 'Van 2', speedLimitKmh: 90 });
+    expect(planning.updatePlanned).toHaveBeenCalledWith(
+      tripId,
+      expect.objectContaining({ vehicleId, vehicle: 'Van 2', speedLimitKmh: 90 }),
+    );
+  });
+
+  it('refuses an unsafe trip with every reason, and writes nothing', async () => {
+    vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', maxLoadKg: 500, hazmatApproved: false });
+    const cargo = { description: null, weightKg: 800, hazardous: true };
+    for (const attempt of [service.plan(viewer, { ...dto, cargo }), service.update(viewer, tripId, { cargo })]) {
+      const error = await attempt.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(UnprocessableEntityException);
+      expect((error as Error).message).toMatch(/500 kg.*vehicle is not approved.*driver is not qualified/);
+    }
+    expect(counter.nextCode).not.toHaveBeenCalled();
+    expect(planning.create).not.toHaveBeenCalled();
+    expect(planning.updatePlanned).not.toHaveBeenCalled();
   });
 
   it('answers 409 for a trip that has started, and writes nothing', async () => {

@@ -27,6 +27,7 @@ import { Trip } from '@modules/trips/trips.model';
 import { TripRoutePoint } from '@modules/trips/trip-map/trip-route-point.model';
 import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import { Incident } from '@modules/incidents/incidents.model';
+import { Vehicle } from '@modules/vehicles/vehicle.model';
 import { Notification } from '@modules/notifications/notifications.model';
 import { RefreshToken } from '@modules/auth/token/refresh/token.model';
 import { Supervision } from '@modules/supervision/supervision.model';
@@ -46,6 +47,7 @@ export interface SeedModels {
   notification: Model<Notification>;
   refreshToken: Model<RefreshToken>;
   supervision: Model<Supervision>;
+  vehicle: Model<Vehicle>;
 }
 
 export interface SeedContext {
@@ -69,6 +71,7 @@ export async function bootstrap({ allowProduction = false } = {}): Promise<SeedC
     notification: app.get(getModelToken('Notification')),
     refreshToken: app.get(getModelToken(RefreshToken.name)),
     supervision: app.get(getModelToken(Supervision.name)),
+    vehicle: app.get(getModelToken(Vehicle.name)),
   };
 
   // Collections and indexes have to exist before a transaction starts: creating them inside one
@@ -228,6 +231,26 @@ export const assignInTurn = (supervisors: SeedUser[], drivers: SeedUser[], exclu
   supervisors.length
     ? drivers.map((driver, i) => mkSupervision(supervisors[i % supervisors.length], driver, exclusive))
     : [];
+
+export interface SeedVehicle {
+  _id: Types.ObjectId;
+  organization: Types.ObjectId;
+  label: string;
+  plate: string;
+  manufacturer: string;
+  model: string;
+}
+
+/** The organization's vehicle number `n` (from 1): "Car 1" with its own Egyptian plate, e.g. "س ص ع 1112". */
+export const mkVehicle = (organization: Types.ObjectId, n: number, manufacturer: string, model: string): SeedVehicle => ({
+  _id: seededId(`vehicle:${organization}:${n}`),
+  organization,
+  label: `Car ${n}`,
+  // n in base 9 with 1 added to each digit, since Egyptian plates have no zero
+  plate: `س ص ع ${[...n.toString(9).padStart(4, '0')].map((digit) => Number(digit) + 1).join('')}`,
+  manufacturer,
+  model,
+});
 
 // ---------------------------------------------------------------------------
 // What a seed owns
@@ -396,6 +419,7 @@ export async function deleteSeeded(models: SeedModels, scope: SeedScope) {
     incidents: (await models.incident.deleteMany({ _id: { $in: incidents } })).deletedCount,
     routePoints: (await models.routePoint.deleteMany({ trip: { $in: trips } })).deletedCount,
     trips: (await models.trip.deleteMany({ _id: { $in: trips } })).deletedCount,
+    vehicles: (await models.vehicle.deleteMany({ organization: { $in: organizations } })).deletedCount,
     refreshTokens: (await models.refreshToken.deleteMany({ userId: { $in: users } })).deletedCount,
     // also the ones real supervisors were given for seeded drivers, and the ones inside seeded organizations
     supervisions: (

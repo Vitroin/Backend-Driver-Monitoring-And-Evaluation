@@ -1,7 +1,7 @@
 import { BaseResponseSchema, CurrentUser } from '@common';
 import { Permission } from '@common/enums';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { minutes, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
@@ -9,6 +9,7 @@ import { Types } from 'mongoose';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { registerDriverSchema, type RegisterDriverDto } from './register-driver.dto';
 import { SupervisionService } from './supervision.service';
+import { updateDriverSchema, type UpdateDriverDto } from './update-driver.dto';
 
 // The organization's driver registry. It lives in SupervisionModule, not OrganizationsModule,
 // because registering can assign an instructor, and SupervisionModule already imports OrganizationsModule
@@ -49,6 +50,20 @@ export class OrganizationDriversController {
     @Body({ schema: registerDriverSchema }) dto: RegisterDriverDto,
   ) {
     return this.supervisionService.registerDriver(organizationId, dto);
+  }
+
+  @ApiOperation({ summary: "Change a driver's license expiry date or hazardous goods qualification" })
+  @ApiParam({ name: 'driverId', type: String, example: '6ad24e609609bf3649c97cdf' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 404, description: 'Driver not found in this organization' })
+  @Patch(':driverId')
+  update(
+    @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
+    @Param('driverId', ParseObjectIdPipe) driverId: Types.ObjectId,
+    @Body({ schema: updateDriverSchema }) dto: UpdateDriverDto,
+  ) {
+    if (!organizationId) throw new NotFoundException('Organization not found');
+    return this.supervisionService.updateDriver(organizationId, driverId, dto);
   }
 
   @ApiOperation({ summary: 'Email a new account setup link to a driver who has not activated yet' })

@@ -11,6 +11,8 @@
  *   supervisions.exclusive        true in driving schools (one instructor per trainee), false elsewhere
  *   trips.driver                  → users: a driver
  *   trips.organization            → organizations: the driver's organization
+ *   trips.vehicleId               → vehicles: a vehicle of the trip's organization (null for older trips)
+ *   vehicles.organization         → organizations
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
  *   incidents.organization        → organizations: the trip's organization
  *   incidents.severity            1, 2 or 3
@@ -61,6 +63,7 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     trips: models.trip.collection.collectionName,
     incidents: models.incident.collection.collectionName,
     supervisions: models.supervision.collection.collectionName,
+    vehicles: models.vehicle.collection.collectionName,
   };
   // With a scope, start from the scope's records only
   const only = (field: string, ids: (s: SeedScope) => Types.ObjectId[]): PipelineStage[] =>
@@ -252,7 +255,30 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       ],
     },
 
+    // ---------------- vehicles ----------------
+    {
+      check: 'vehicles.organization → organizations',
+      level: 'error',
+      model: models.vehicle,
+      pipeline: [
+        ...only('organization', (s) => s.organizations),
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        { $match: { org: null } },
+      ],
+    },
+
     // ---------------- trips ----------------
+    {
+      check: "trips.vehicleId → a vehicle of the trip's organization",
+      level: 'error',
+      model: models.trip,
+      pipeline: [
+        ...only('_id', (s) => s.trips),
+        { $match: { vehicleId: { $ne: null } } },
+        ...lookupOne(collections.vehicles, 'vehicleId', 'v'),
+        { $match: { $or: [{ v: null }, { $expr: { $ne: ['$v.organization', '$organization'] } }] } },
+      ],
+    },
     {
       check: 'trips.driver → users (role driver)',
       level: 'error',

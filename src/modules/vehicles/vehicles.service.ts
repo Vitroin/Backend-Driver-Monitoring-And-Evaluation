@@ -85,6 +85,11 @@ export class VehiclesService {
       year: vehicle.year,
       status: vehicle.status,
       speedLimitKmh: vehicle.speedLimitKmh,
+      type: vehicle.type,
+      maxLoadKg: vehicle.maxLoadKg,
+      hazmatApproved: vehicle.hazmatApproved,
+      registrationExpiresOn: vehicle.registrationExpiresOn,
+      insuranceExpiresOn: vehicle.insuranceExpiresOn,
       createdAt: vehicle.createdAt.toISOString(),
     };
   }

@@ -56,6 +56,14 @@ export class User {
   @Prop({ default: true })
   mustChangePassword: boolean;
 
+  // ---------- drivers only, set by staff; checked when a trip is planned ----------
+  // Calendar date, YYYY-MM-DD: the last day the license is valid; null = not entered
+  @Prop({ type: String, default: null })
+  licenseExpiresOn: string | null;
+
+  @Prop({ type: Boolean, default: false })
+  hazmatQualified: boolean;
+
   // Granted by the owner, already normalized (implied ones included). Empty for owners, drivers and the admin.
   @Prop({ type: [String], enum: Permission, default: [] })
   permissions: Permission[];

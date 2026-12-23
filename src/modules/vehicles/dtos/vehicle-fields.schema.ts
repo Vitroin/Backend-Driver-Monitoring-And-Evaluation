@@ -1,3 +1,5 @@
+import { VehicleType } from '@common/enums';
+import { calendarDateSchema } from '@common/types';
 import { z } from 'zod';
 import { egyptianPlateSchema } from './egyptian-plate.schema';
 
@@ -13,4 +15,9 @@ export const vehicleDetailFields = {
     description: "Replaces the organization's speed limit for this vehicle; null = use the organization's",
     example: 80,
   }),
+  type: z.enum(VehicleType).nullable().optional(),
+  maxLoadKg: z.number().positive().max(100_000).nullable().optional().meta({ example: 1200 }),
+  hazmatApproved: z.boolean().optional().meta({ description: 'May carry hazardous goods' }),
+  registrationExpiresOn: calendarDateSchema.nullable().optional(),
+  insuranceExpiresOn: calendarDateSchema.nullable().optional(),
 };

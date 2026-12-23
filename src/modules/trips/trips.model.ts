@@ -1,4 +1,4 @@
-import { TripRisk, TripStatus } from '@common/enums';
+import { EvaluationResult, TripRisk, TripStatus } from '@common/enums';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { User } from '@modules/users/user.model';
@@ -7,6 +7,23 @@ import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { riskForScore } from './helpers/trip-scoring';
 
 export type TripDocument = HydratedDocument<Trip>;
+
+// An evaluator's pass/fail verdict on the trip. A new decision replaces the old one.
+@Schema({ _id: false })
+export class TripDecision {
+  @Prop({ required: true, type: String, enum: EvaluationResult })
+  result: EvaluationResult;
+
+  @Prop({ type: String, default: '' })
+  notes: string;
+
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: User.name })
+  evaluator: Types.ObjectId;
+
+  @Prop({ required: true, type: Date })
+  decidedAt: Date;
+}
+export const TripDecisionSchema = SchemaFactory.createForClass(TripDecision);
 
 @Schema()
 export class TripSpeeds {
@@ -87,6 +104,10 @@ export class Trip {
   // Virtual, derived from score (see TripSchema.virtual below)
   risk: TripRisk | null;
 
+  // null until an evaluator decides (PATCH /trips/:tripId/decision)
+  @Prop({ type: TripDecisionSchema, default: null })
+  decision: TripDecision | null;
+
   createdAt: Date;
   updatedAt: Date;
 
@@ -114,6 +135,9 @@ TripSchema.index({ driver: 1, startedAt: -1 });
 
 // All trips in an organization, newest first (analysts / instructors)
 TripSchema.index({ organization: 1, startedAt: -1 });
+
+// A driver's evaluated trips, newest decision first (GET /drivers/:driverId/evaluations)
+TripSchema.index({ driver: 1, 'decision.decidedAt': -1 }, { partialFilterExpression: { decision: { $type: 'object' } } });
 
 TripSchema.virtual('incidents', {
   ref: Incident.name,

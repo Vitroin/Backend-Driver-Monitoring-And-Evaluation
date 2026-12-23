@@ -14,19 +14,24 @@ import { TransactionsModule } from '@shared/modules/transactions/transactions.mo
 import { EventReviewController } from './event-review.controller';
 import { DriverDashboardController } from './driver-dashboard.controller';
 import { ScopedListsController } from './scoped-lists.controller';
+import { EvaluationsController } from './evaluations/evaluations.controller';
+import { EvaluationsService } from './evaluations/evaluations.service';
+import { Organization, OrganizationSchema } from '@modules/organizations/organization.model';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Trip.name, schema: TripSchema },
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
+      // Read only, for the pass threshold in evaluations
+      { name: Organization.name, schema: OrganizationSchema },
     ]),
     IncidentsModule,
     AccessModule,
     TransactionsModule,
   ],
-  controllers: [TripsController, TripMapController, EventReviewController, DriverDashboardController, ScopedListsController],
-  providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository],
+  controllers: [TripsController, TripMapController, EventReviewController, DriverDashboardController, ScopedListsController, EvaluationsController],
+  providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository, EvaluationsService],
   exports: [TripsService],
 })
 export class TripsModule {}

@@ -199,7 +199,7 @@ export class TripsService {
 
   // A trip the viewer may not see gets the same 404 as a missing one, so trip ids can't be probed.
   // Drivers see their own trips; staff also need TRIPS_VIEW, so insurers (never offered it) see none.
-  private async findViewableTrip(viewer: Viewer, tripId: Types.ObjectId) {
+  async findViewableTrip(viewer: Viewer, tripId: Types.ObjectId) {
     const [trip, scope] = await Promise.all([
       this.tripsRepository.findMapTrip(tripId),
       this.accessService.resolveScope(viewer),

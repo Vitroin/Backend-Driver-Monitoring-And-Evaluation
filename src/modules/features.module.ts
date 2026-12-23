@@ -8,8 +8,9 @@ import { FastApiModule } from './fast-api/fast-api.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReportsModule } from './reports/reports.module';
 import { SupervisionModule } from './supervision/supervision.module';
+import { VehiclesModule } from './vehicles/vehicles.module';
 
-const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule];
+const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule, VehiclesModule];
 
 @Module({
   imports: modules,

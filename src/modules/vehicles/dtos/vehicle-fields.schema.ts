@@ -1,0 +1,16 @@
+import { z } from 'zod';
+import { egyptianPlateSchema } from './egyptian-plate.schema';
+
+export const vehicleLabelSchema = z.string().trim().min(1).max(60).meta({ example: 'Van 3' });
+
+// Shared by create and update. No .default() here: on update it would overwrite the fields that weren't sent
+export const vehicleDetailFields = {
+  plate: egyptianPlateSchema.nullable().optional(),
+  manufacturer: z.string().trim().min(1).max(60).nullable().optional().meta({ example: 'Toyota' }),
+  model: z.string().trim().min(1).max(60).nullable().optional().meta({ example: 'Hiace' }),
+  year: z.number().int().min(1950).max(2100).nullable().optional().meta({ example: 2022 }),
+  speedLimitKmh: z.number().int().min(5).max(120).nullable().optional().meta({
+    description: "Replaces the organization's speed limit for this vehicle; null = use the organization's",
+    example: 80,
+  }),
+};

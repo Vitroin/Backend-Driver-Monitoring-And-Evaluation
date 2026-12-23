@@ -33,6 +33,11 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
       .exec();
   }
 
+  /** Assigns a newly registered fleet driver to their managers. */
+  assignManagers(organization: Types.ObjectId, driver: Types.ObjectId, managers: Types.ObjectId[]) {
+    return this.model.insertMany(managers.map((supervisor) => ({ organization, driver, supervisor })));
+  }
+
   /** The supervisions of these drivers in the organization, each with its supervisor's name. */
   findForDrivers(organization: Types.ObjectId, drivers: Types.ObjectId[]) {
     return this.model

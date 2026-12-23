@@ -61,48 +61,53 @@ export class SupervisionService {
   }
 
   /**
-   * Registers a driver (a trainee in a driving school) and emails them a setup link.
-   * The instructor is checked first, so a bad instructorId doesn't leave a driver behind.
+   * Registers a driver (a trainee in a driving school) and emails them a setup link. A driving school can give
+   * their instructor, a fleet their managers.
    */
   async registerDriver(organizationId: Types.ObjectId, dto: RegisterDriverDto) {
     const organization = await this.organizationsService.findById(organizationId.toString());
     if (!organization) throw new NotFoundException('Organization not found');
-    if (organization.organizationType === OrganizationTypes.INSURANCE_COMPANY) {
+
+    const { _id, organizationType } = organization;
+    if (organizationType === OrganizationTypes.INSURANCE_COMPANY) {
       throw new ForbiddenException('Insurance companies have no driver registry');
     }
-
-    // 1. Check the instructor, if one was given
-    let instructor = null;
-    if (dto.instructorId) {
-      if (organization.organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
-        throw new UnprocessableEntityException('An instructor can only be set in a driving school');
-      }
-      instructor = await this.usersService.findOne(
-        dto.instructorId,
-        organizationId.toString(),
-        EMPLOYEE_ROLES[organization.organizationType],
-      );
-      if (!instructor) throw new UnprocessableEntityException('Instructor not found in this organization');
+    if (dto.instructorId && organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
+      throw new UnprocessableEntityException('An instructor can only be set in a driving school');
+    }
+    if (dto.managerIds.length && organizationType !== OrganizationTypes.FLEET_COMPANY) {
+      throw new UnprocessableEntityException('Managers can only be set in a fleet company');
     }
 
-    // 2. Create the driver and send the setup email (409 if the email is taken)
-    const driver = await this.organizationsService.inviteDriver(organization._id, dto.name, dto.email);
+    // Checked before the driver is created, so a bad id doesn't leave a driver behind
+    const supervisorIds = dto.instructorId ? [dto.instructorId] : dto.managerIds;
+    const supervisors = await this.findSupervisors(_id, EMPLOYEE_ROLES[organizationType], supervisorIds);
+    const instructor = dto.instructorId ? supervisors[0] : null;
+    const managers = instructor ? [] : supervisors;
 
-    // 3. Assign the instructor
-    if (instructor) {
-      await this.supervisionsRepository.replaceInstructor(organization._id, driver._id, instructor._id);
+    // Creates the driver and sends the setup email (409 if the email is taken)
+    const driver = await this.organizationsService.inviteDriver(_id, dto.name, dto.email);
+
+    if (instructor) await this.supervisionsRepository.replaceInstructor(_id, driver._id, instructor._id);
+    if (managers.length) {
+      await this.supervisionsRepository.assignManagers(_id, driver._id, managers.map((manager) => manager._id));
     }
 
     return {
       message: 'Driver registered',
-      data: {
-        _id: driver._id,
-        name: driver.fullName,
-        email: driver.email,
-        status: driver.status,
-        instructor: instructor ? { _id: instructor._id, name: instructor.fullName } : null,
-      },
+      data: { _id: driver._id, name: driver.fullName, email: driver.email, status: driver.status, instructor, managers },
     };
+  }
+
+  /** These employees' ids and names, by name; 422 if any isn't an active employee of the organization. */
+  private async findSupervisors(organizationId: Types.ObjectId, role: UserRole, ids: string[]) {
+    if (!ids.length) return [];
+    const employees = await this.usersService.findInOrganization(organizationId, [role], { includeInactive: false });
+    const found = employees.filter((employee) => ids.includes(employee._id.toString()));
+    if (found.length !== ids.length) {
+      throw new UnprocessableEntityException('Instructor or manager not found in this organization');
+    }
+    return found.map((employee) => ({ _id: employee._id, name: employee.fullName }));
   }
 
   /**

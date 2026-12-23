@@ -1,4 +1,4 @@
-import { IncidentType, TripStatus } from '@common/enums';
+import { IncidentType, ReviewStatus, TripStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
 import { myIncidentsQuerySchema } from '@modules/incidents/dtos/my-incidents.query';
 import { z } from 'zod';
@@ -27,6 +27,7 @@ export const tripsListQuerySchema = z
     driverId: driverIdSchema.optional().meta({
       description: 'Drivers always get their own trips; organization staff can narrow the list to one driver',
     }),
+    vehicleId: objectIdSchema.optional().meta({ description: 'Only trips with this vehicle' }),
     status: z.enum(TripStatus).optional(),
     eventType: z.enum(IncidentType).optional().meta({ description: 'Only trips with at least one incident of this type' }),
     from: dateTimeSchema,
@@ -42,6 +43,12 @@ export type TripsListQueryDto = z.infer<typeof tripsListQuerySchema>;
 // GET /incidents
 export const incidentsListQuerySchema = myIncidentsQuerySchema.extend({
   driverId: driverIdSchema.optional().meta({ description: 'Narrow the list to one driver in your scope' }),
+  vehicleId: objectIdSchema.optional().meta({ description: 'Only incidents on trips with this vehicle' }),
+  reviewStatus: z.enum(ReviewStatus).optional().meta({
+    description: 'pending = not reviewed yet. Without it, everything except false detections',
+  }),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type IncidentsListQueryDto = z.infer<typeof incidentsListQuerySchema>;
 

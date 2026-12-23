@@ -93,9 +93,10 @@ export class TripsRepository extends BaseRepository<Trip> {
   // Incidents are attached only with include=incidents; with eventType, only trips having that type are kept.
   async listTrips(
     match: Record<string, unknown>,
-    { status, eventType, from, to, include, sort, page, limit }: Omit<TripsListQueryDto, 'driverId'>,
+    { vehicleId, status, eventType, from, to, include, sort, page, limit }: Omit<TripsListQueryDto, 'driverId'>,
   ) {
     const filter: Record<string, unknown> = { ...match };
+    if (vehicleId) filter.vehicleId = new Types.ObjectId(vehicleId); // aggregate() doesn't cast
     if (status) filter.status = status;
     if (from || to) filter.startedAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
 
@@ -153,6 +154,12 @@ export class TripsRepository extends BaseRepository<Trip> {
     }>(pipeline);
 
     return { trips: result.trips, total: result.total[0]?.count ?? 0 };
+  }
+
+  // The ids of the trips matching `match` (a DriverScope filter, optionally narrowed)
+  async findIds(match: QueryFilter<Trip>): Promise<Types.ObjectId[]> {
+    const rows = await this.tripModel.find(match, '_id').lean<{ _id: Types.ObjectId }[]>().exec();
+    return rows.map((row) => row._id);
   }
 
   //---------------------------------------------------------------

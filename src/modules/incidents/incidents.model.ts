@@ -96,6 +96,9 @@ export class Incident {
 
 export const IncidentSchema = SchemaFactory.createForClass(Incident);
 
+// A trip's incidents, oldest first (trip map, trip lists, re-scoring)
+IncidentSchema.index({ trip: 1, occurredAt: 1 });
+
 // Driver history: a driver's incidents across trips, newest first
 IncidentSchema.index({ driver: 1, occurredAt: -1 });
 

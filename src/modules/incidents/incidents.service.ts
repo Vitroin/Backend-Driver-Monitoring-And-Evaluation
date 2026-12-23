@@ -1,4 +1,5 @@
 import type { DataResponseDto } from '@common';
+import { ReviewStatus } from '@common/enums';
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { IncidentsRepository } from './incidents.repository';
@@ -9,6 +10,9 @@ import type { IncidentReview } from './incidents.model';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
+
+/** GET /incidents: the drivers' filters, plus the review status and paging. */
+export type ScopedIncidentsQuery = MyIncidentsQueryDto & { reviewStatus?: ReviewStatus; page?: number };
 
 @Injectable()
 export class IncidentsService {
@@ -22,14 +26,14 @@ export class IncidentsService {
   /** Staff lists: incidents across the drivers matched by `scope` (scopeMatch()), each with the driver's name. */
   getScopedIncidents(
     scope: Record<string, unknown>,
-    query: MyIncidentsQueryDto,
+    query: ScopedIncidentsQuery,
   ): Promise<DataResponseDto<IncidentsOverviewDto>> {
     return this.overview(scope, query, true);
   }
 
   private async overview(
     match: Record<string, unknown>,
-    { tripId, sinceDays, severity, limit }: MyIncidentsQueryDto,
+    { tripId, sinceDays, severity, limit, reviewStatus, page = 1 }: ScopedIncidentsQuery,
     withDriverName: boolean,
   ): Promise<DataResponseDto<IncidentsOverviewDto>> {
     const { incidents, total, byType } = await this.incidentsRepository.findOverview(
@@ -38,9 +42,10 @@ export class IncidentsService {
         trip: tripId,
         since: sinceDays ? daysAgo(sinceDays) : undefined,
         severities: severity,
+        reviewStatus,
       },
       limit,
-      { withDriverName },
+      { withDriverName, skip: (page - 1) * limit },
     );
 
     return {
@@ -57,6 +62,7 @@ export class IncidentsService {
           speedKmh: i.speedKmh,
           clipUrl: i.clipUrl,
           pointsDeducted: i.pointsDeducted,
+          reviewStatus: i.review?.status ?? ReviewStatus.PENDING,
         })),
         total,
         byType,

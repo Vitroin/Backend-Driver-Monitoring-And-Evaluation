@@ -2,6 +2,7 @@ import { EvaluationResult, TripRisk, TripStatus } from '@common/enums';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { User } from '@modules/users/user.model';
+import { Vehicle } from '@modules/vehicles/vehicle.model';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { riskForScore } from './helpers/trip-scoring';
@@ -67,8 +68,13 @@ export class Trip {
   @Prop({ type: SchemaTypes.ObjectId, ref: Organization.name, required: true })
   organization: Types.ObjectId;
 
+  // The vehicle's label when the trip was planned, so a rename doesn't change old reports
   @Prop({ required: true })
   vehicle: string;
+
+  // null for trips from before vehicles existed
+  @Prop({ type: SchemaTypes.ObjectId, ref: Vehicle.name, default: null })
+  vehicleId: Types.ObjectId | null;
 
   @Prop({ required: true, type: String, enum: TripStatus, default: TripStatus.PLANNED })
   status: TripStatus;
@@ -135,6 +141,9 @@ TripSchema.index({ driver: 1, startedAt: -1 });
 
 // All trips in an organization, newest first (analysts / instructors)
 TripSchema.index({ organization: 1, startedAt: -1 });
+
+// A vehicle's trips, newest first
+TripSchema.index({ vehicleId: 1, startedAt: -1 });
 
 // A driver's evaluated trips, newest decision first (GET /drivers/:driverId/evaluations)
 TripSchema.index({ driver: 1, 'decision.decidedAt': -1 }, { partialFilterExpression: { decision: { $type: 'object' } } });

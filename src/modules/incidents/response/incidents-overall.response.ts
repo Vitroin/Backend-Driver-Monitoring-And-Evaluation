@@ -1,4 +1,4 @@
-import { IncidentSeverity, IncidentType } from '@common/enums';
+import { IncidentSeverity, IncidentType, ReviewStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
 import { z } from 'zod';
 
@@ -17,6 +17,7 @@ export const incidentItemSchema = z.object({
   speedKmh: z.number().nullable(),
   clipUrl: z.string().nullable(),
   pointsDeducted: z.number().meta({ description: 'Positive; shown as -23.8', example: 23.8 }),
+  reviewStatus: z.enum(ReviewStatus).meta({ description: 'pending until a staff member reviews it' }),
 });
 
 export const incidentTypeCountSchema = z.object({

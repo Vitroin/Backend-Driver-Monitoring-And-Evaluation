@@ -9,6 +9,7 @@ import {
   type TripsListQueryDto,
 } from './dtos/trips-query.dto';
 import { TRIP_VIEWERS } from '@modules/access';
+import { incidentsListSchema } from './response';
 import { TripsService } from './trips.service';
 
 // School- / fleet-wide lists over the viewer's DriverScope: drivers get their own data, staff with DRIVERS_VIEW
@@ -28,8 +29,11 @@ export class ScopedListsController {
     return this.tripsService.listTrips(viewer, query);
   }
 
-  @ApiOperation({ summary: 'Incidents you can see (most points first) plus counts per type, each with the driver name' })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiOperation({
+    summary: 'Incidents you can see (most points first), paginated, plus counts per type',
+    description: 'Each with the driver name and review status. ?reviewStatus=pending gives the ones waiting for a review.',
+  })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(incidentsListSchema) })
   @Get('incidents')
   incidents(
     @CurrentUser() viewer: UserDocument,

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TripsService } from './trips.service';
 
 describe('TripsService: driver dashboards and scoped lists', () => {
-  const tripsRepository = { listTrips: vi.fn() };
+  const tripsRepository = { listTrips: vi.fn(), findIds: vi.fn() };
   const incidentsService = { getScopedIncidents: vi.fn() };
   const accessService = { resolveScope: vi.fn(), canSeeDriver: vi.fn() };
   const service = new TripsService(tripsRepository as never, incidentsService as never, accessService as never, {} as never);
@@ -16,11 +16,13 @@ describe('TripsService: driver dashboards and scoped lists', () => {
   const owner = { _id: new Types.ObjectId(), role: UserRole.SCHOOL_ADMINISTRATOR, organization: org };
   const instructor = (permissions: Permission[]) => ({ _id: new Types.ObjectId(), role: UserRole.DRIVER_INSTRUCTOR, organization: org, permissions });
   const someone = new Types.ObjectId().toString();
+  const incidentsQuery = { page: 1, limit: 5 };
   const listQuery = { sort: '-startedAt' as const, page: 1, limit: 20 };
 
   beforeEach(() => {
     vi.clearAllMocks();
     tripsRepository.listTrips.mockResolvedValue({ trips: [], total: 0 });
+    incidentsService.getScopedIncidents.mockResolvedValue({ message: 'Incidents', data: { incidents: [], total: 12, byType: [] } });
   });
 
   describe('resolveDashboardDriver', () => {
@@ -84,7 +86,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
 
     it('is a 403 for staff without TRIPS_VIEW', async () => {
       await expect(service.listTrips(instructor([]), listQuery)).rejects.toThrow(ForbiddenException);
-      await expect(service.listIncidents(instructor([]), { limit: 5 })).rejects.toThrow(ForbiddenException);
+      await expect(service.listIncidents(instructor([]), incidentsQuery)).rejects.toThrow(ForbiddenException);
     });
 
     it('returns pagination', async () => {
@@ -97,8 +99,26 @@ describe('TripsService: driver dashboards and scoped lists', () => {
     it('passes the scope filter to the incidents query', async () => {
       const scope = { kind: 'drivers', organization: org, drivers: [driverId] };
       accessService.resolveScope.mockResolvedValue(scope);
-      await service.listIncidents(driver, { limit: 5 });
-      expect(incidentsService.getScopedIncidents).toHaveBeenCalledWith({ organization: org, driver: { $in: [driverId] } }, { limit: 5 });
+      const { data } = await service.listIncidents(driver, incidentsQuery);
+      expect(incidentsService.getScopedIncidents).toHaveBeenCalledWith(
+        { organization: org, driver: { $in: [driverId] } },
+        incidentsQuery,
+      );
+      expect(data.pagination).toEqual({ page: 1, limit: 5, total: 12, totalPages: 3 });
+    });
+
+    it('finds a vehicle’s incidents through its trips, inside the scope', async () => {
+      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
+      const [vehicleId, tripId] = [new Types.ObjectId().toString(), new Types.ObjectId()];
+      tripsRepository.findIds.mockResolvedValue([tripId]);
+
+      await service.listIncidents(owner, { ...incidentsQuery, vehicleId, tripId: tripId.toString() });
+
+      expect(tripsRepository.findIds).toHaveBeenCalledWith({ organization: org, vehicleId, _id: tripId.toString() });
+      expect(incidentsService.getScopedIncidents).toHaveBeenCalledWith(
+        { organization: org, trip: { $in: [tripId] } },
+        incidentsQuery,
+      );
     });
   });
 });

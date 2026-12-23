@@ -52,7 +52,7 @@ export type FilteredTripDto = z.infer<typeof filteredTripSchema>;
 export const paginationSchema = z.object({
   page: z.number().int().meta({ example: 1 }),
   limit: z.number().int().meta({ example: 20 }),
-  total: z.number().int().meta({ description: 'Trips matching the filters, across all pages', example: 57 }),
+  total: z.number().int().meta({ description: 'Everything matching the filters, across all pages', example: 57 }),
   totalPages: z.number().int().meta({ example: 3 }),
 });
 export type PaginationDto = z.infer<typeof paginationSchema>;

@@ -1,4 +1,4 @@
-import { IncidentSeverity, IncidentType } from '@common/enums';
+import { IncidentSeverity, IncidentType, ReviewStatus } from '@common/enums';
 import { Types } from 'mongoose';
 import { Incident } from './incidents.model';
 
@@ -21,6 +21,7 @@ export type IncidentOverviewFilter = {
   trip?: string | Types.ObjectId;
   since?: Date;
   severities?: IncidentSeverity[];
+  reviewStatus?: ReviewStatus; // omitted = everything except false detections
 };
 
 // findByTrip's input (trip map)

@@ -5,7 +5,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { Types } from 'mongoose';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
 import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
-import type { AccelerationPointDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
+import type { AccelerationPointDto, IncidentsListDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
 import { TripsRepository } from './trips.repository';
 import { AccessService, canViewTrips, effectivePermissions, inScope, scopeMatch, type Viewer } from '@modules/access';
 import type { IncidentsListQueryDto, TripsListQueryDto } from './dtos/trips-query.dto';
@@ -238,10 +238,25 @@ export class TripsService {
     };
   }
 
-  /** Incidents across the viewer's scope (or one driver in it), each with the driver's name. */
-  async listIncidents(viewer: Viewer, { driverId, ...query }: IncidentsListQueryDto) {
+  /** Incidents across the viewer's scope (or one driver or vehicle in it), paginated, each with the driver's name. */
+  async listIncidents(
+    viewer: Viewer,
+    { driverId, vehicleId, tripId, ...query }: IncidentsListQueryDto,
+  ): Promise<DataResponseDto<IncidentsListDto>> {
     const match = await this.listMatch(viewer, driverId);
-    return this.incidentsService.getScopedIncidents(match, query);
+    if (vehicleId) {
+      // Incidents don't store their vehicle, so go through its trips
+      match.trip = { $in: await this.tripsRepository.findIds({ ...match, vehicleId, ...(tripId && { _id: tripId }) }) };
+    } else if (tripId) {
+      match.trip = new Types.ObjectId(tripId);
+    }
+
+    const { message, data } = await this.incidentsService.getScopedIncidents(match, query);
+    const { page, limit } = query;
+    return {
+      message,
+      data: { ...data, pagination: { page, limit, total: data.total, totalPages: Math.ceil(data.total / limit) } },
+    };
   }
 
   /**

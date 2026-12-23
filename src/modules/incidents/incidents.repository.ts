@@ -12,13 +12,13 @@ export class IncidentsRepository extends BaseRepository<Incident> {
     super(incidentModel);
   }
 
-  // One query for both the list (top `limit` by points) and the counts (all matching incidents).
+  // One query for both the list (`limit` by points, after `skip`) and the counts (all matching incidents).
   // `match` is one driver (uses the { driver, occurredAt } index) or a DriverScope for staff lists.
   // aggregate() doesn't auto-cast strings to ObjectId like find() does, so `match` must hold ObjectIds.
   async findOverview(
-    { match, trip, since, severities }: IncidentOverviewFilter,
+    { match, trip, since, severities, reviewStatus }: IncidentOverviewFilter,
     limit: number,
-    { withDriverName = false } = {},
+    { withDriverName = false, skip = 0 } = {},
   ) {
     const [result] = await this.incidentModel
       .aggregate<IncidentOverview>([
@@ -28,14 +28,16 @@ export class IncidentsRepository extends BaseRepository<Incident> {
             ...(trip ? { trip: new Types.ObjectId(trip) } : {}),
             ...(since ? { occurredAt: { $gte: since } } : {}),
             ...(severities?.length ? { severity: { $in: severities } } : {}),
-            // Events dismissed as false detections don't count
-            'review.status': { $ne: ReviewStatus.FALSE_POSITIVE },
+            // Events dismissed as false detections don't count, unless they are asked for
+            'review.status': reviewStatus ?? { $ne: ReviewStatus.FALSE_POSITIVE },
           },
         },
         {
           $facet: {
             incidents: [
-              { $sort: { pointsDeducted: -1, occurredAt: -1 } },
+              // _id as tie-breaker so pages don't overlap
+              { $sort: { pointsDeducted: -1, occurredAt: -1, _id: -1 } },
+              { $skip: skip },
               { $limit: limit },
               {
                 $project: {
@@ -48,6 +50,7 @@ export class IncidentsRepository extends BaseRepository<Incident> {
                   speedKmh: 1,
                   clipUrl: 1,
                   pointsDeducted: 1,
+                  'review.status': 1,
                 },
               },
               // Staff lists: the driver's name, looked up only for the incidents returned

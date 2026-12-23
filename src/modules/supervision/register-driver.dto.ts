@@ -1,13 +1,22 @@
 import { emailSchema, fullNameSchema, objectIdSchema } from '@common/types';
 import { z } from 'zod';
 
-// POST /organizations/me/drivers. z.object, not strictObject: the frontend also sends vehicleId and fleet
-// (fleets only), which aren't handled yet and are ignored for now.
-export const registerDriverSchema = z.object({
+const MAX_MANAGERS = 20;
+
+// POST /organizations/me/drivers
+export const registerDriverSchema = z.strictObject({
   name: fullNameSchema,
   email: emailSchema,
-  // Driving schools: the trainee's instructor. null = assign one later
-  instructorId: objectIdSchema.nullable().default(null),
+  instructorId: objectIdSchema
+    .nullable()
+    .default(null)
+    .meta({ description: "Driving schools only: the trainee's instructor. null = assign one later" }),
+  managerIds: z
+    .array(objectIdSchema)
+    .max(MAX_MANAGERS)
+    .default([])
+    .transform((ids) => [...new Set(ids)])
+    .meta({ description: "Fleets only: the driver's managers. Empty = assign them later" }),
 });
 
 export type RegisterDriverDto = z.infer<typeof registerDriverSchema>;

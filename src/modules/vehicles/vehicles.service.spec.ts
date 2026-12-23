@@ -54,4 +54,16 @@ describe('VehiclesService', () => {
     await expect(service.list(undefined, {})).rejects.toThrow('Organization not found');
     expect(repository.findInOrganization).not.toHaveBeenCalled();
   });
+
+  it('requireActive gives only active vehicles of the organization, otherwise a 422', async () => {
+    repository.findOne.mockResolvedValueOnce(vehicle);
+    await expect(service.requireActive(organization, vehicleId.toString())).resolves.toBe(vehicle);
+    expect(repository.findOne).toHaveBeenCalledWith({ _id: vehicleId.toString(), organization });
+
+    repository.findOne.mockResolvedValueOnce({ ...vehicle, status: VehicleStatus.MAINTENANCE });
+    await expect(service.requireActive(organization, vehicleId.toString())).rejects.toMatchObject({ status: 422 });
+
+    repository.findOne.mockResolvedValueOnce(null);
+    await expect(service.requireActive(organization, vehicleId.toString())).rejects.toMatchObject({ status: 422 });
+  });
 });

@@ -1,5 +1,6 @@
 import type { DataResponseDto } from '@common';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { VehicleStatus } from '@common/enums';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { mongo, Types } from 'mongoose';
 import type { CreateVehicleDto, UpdateVehicleDto, VehiclesQueryDto } from './dtos';
 import type { VehicleResponseDto } from './response';
@@ -44,6 +45,16 @@ export class VehiclesService {
     );
     if (!vehicle) throw new NotFoundException('Vehicle not found');
     return { message: 'Vehicle updated', data: this.toResponse(vehicle) };
+  }
+
+  /** The vehicle for a new or changed trip: one of the organization's, and active. Used by trip planning. */
+  async requireActive(organization: Types.ObjectId, vehicleId: string): Promise<VehicleDocument> {
+    const vehicle = await this.vehiclesRepository.findOne({ _id: vehicleId, organization });
+    if (!vehicle) throw new UnprocessableEntityException('Vehicle not found');
+    if (vehicle.status !== VehicleStatus.ACTIVE) {
+      throw new UnprocessableEntityException(`This vehicle can't be used: its status is ${vehicle.status}`);
+    }
+    return vehicle;
   }
 
   private requireOrganization(organizationId: OrganizationId): Types.ObjectId {

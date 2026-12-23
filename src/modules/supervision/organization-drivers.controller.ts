@@ -35,11 +35,14 @@ export class OrganizationDriversController {
     return this.supervisionService.listDrivers(organizationId);
   }
 
-  @ApiOperation({ summary: 'Register a driver (trainee) in the logged-in user\'s organization and email a setup link' })
+  @ApiOperation({
+    summary: "Register a driver (trainee) in the logged-in user's organization and email a setup link",
+    description: 'Driving schools can set the instructor (instructorId); fleets can set the managers (managerIds).',
+  })
   @ApiResponse({ status: 201, standardSchema: BaseResponseSchema() })
   @ApiResponse({ status: 403, description: 'Needs DRIVERS_MANAGE; insurance companies have no driver registry' })
   @ApiResponse({ status: 409, description: 'Email already exists' })
-  @ApiResponse({ status: 422, description: 'Instructor not found, or an instructor given outside a driving school' })
+  @ApiResponse({ status: 422, description: 'Instructor or manager not found or deactivated, or given in the wrong type of organization' })
   @Post()
   register(
     @CurrentUser('organization') organizationId: Types.ObjectId,

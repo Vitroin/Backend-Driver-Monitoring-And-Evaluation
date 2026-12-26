@@ -47,6 +47,7 @@ export const incidentsListQuerySchema = myIncidentsQuerySchema.extend({
   reviewStatus: z.enum(ReviewStatus).optional().meta({
     description: 'pending = not reviewed yet. Without it, everything except false detections',
   }),
+  disputed: z.literal('true').optional().meta({ description: 'Only events with an open dispute' }),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

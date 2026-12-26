@@ -17,6 +17,7 @@ export class AccessService {
 
   async resolveScope(viewer: Viewer): Promise<DriverScope> {
     if (!viewer.organization || viewer.role === UserRole.SUPER_ADMIN) return { kind: 'none' };
+    // Drivers always see their own trips; staff need DRIVERS_VIEW (which drivers is then up to the supervision scope).
     if (viewer.role === UserRole.DRIVER) {
       return { kind: 'drivers', drivers: [viewer._id], organization: viewer.organization };
     }

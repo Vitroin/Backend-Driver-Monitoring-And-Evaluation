@@ -13,6 +13,7 @@
  *   trips.organization            → organizations: the driver's organization
  *   trips.vehicleId               → vehicles: a vehicle of the trip's organization (null for older trips)
  *   vehicles.organization         → organizations
+ *   defects.vehicle / .driver     → vehicles / users: of the defect's organization
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
  *   incidents.organization        → organizations: the trip's organization
  *   incidents.severity            1, 2 or 3
@@ -264,6 +265,28 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         ...only('organization', (s) => s.organizations),
         ...lookupOne(collections.organizations, 'organization', 'org'),
         { $match: { org: null } },
+      ],
+    },
+
+    // ---------------- defects ----------------
+    {
+      check: "defects.vehicle / .driver → a vehicle and a driver of the defect's organization",
+      level: 'error',
+      model: models.defect,
+      pipeline: [
+        ...only('organization', (s) => s.organizations),
+        ...lookupOne(collections.vehicles, 'vehicle', 'v'),
+        ...lookupOne(collections.users, 'driver', 'd'),
+        {
+          $match: {
+            $or: [
+              { v: null },
+              { d: null },
+              { $expr: { $ne: ['$v.organization', '$organization'] } },
+              { $expr: { $ne: ['$d.organization', '$organization'] } },
+            ],
+          },
+        },
       ],
     },
 

@@ -28,6 +28,7 @@ import { TripRoutePoint } from '@modules/trips/trip-map/trip-route-point.model';
 import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Vehicle } from '@modules/vehicles/vehicle.model';
+import { Defect } from '@modules/defects/defect.model';
 import { Notification } from '@modules/notifications/notifications.model';
 import { RefreshToken } from '@modules/auth/token/refresh/token.model';
 import { Supervision } from '@modules/supervision/supervision.model';
@@ -48,6 +49,7 @@ export interface SeedModels {
   refreshToken: Model<RefreshToken>;
   supervision: Model<Supervision>;
   vehicle: Model<Vehicle>;
+  defect: Model<Defect>;
 }
 
 export interface SeedContext {
@@ -72,6 +74,7 @@ export async function bootstrap({ allowProduction = false } = {}): Promise<SeedC
     refreshToken: app.get(getModelToken(RefreshToken.name)),
     supervision: app.get(getModelToken(Supervision.name)),
     vehicle: app.get(getModelToken(Vehicle.name)),
+    defect: app.get(getModelToken(Defect.name)),
   };
 
   // Collections and indexes have to exist before a transaction starts: creating them inside one
@@ -419,6 +422,7 @@ export async function deleteSeeded(models: SeedModels, scope: SeedScope) {
     incidents: (await models.incident.deleteMany({ _id: { $in: incidents } })).deletedCount,
     routePoints: (await models.routePoint.deleteMany({ trip: { $in: trips } })).deletedCount,
     trips: (await models.trip.deleteMany({ _id: { $in: trips } })).deletedCount,
+    defects: (await models.defect.deleteMany({ organization: { $in: organizations } })).deletedCount,
     vehicles: (await models.vehicle.deleteMany({ organization: { $in: organizations } })).deletedCount,
     refreshTokens: (await models.refreshToken.deleteMany({ userId: { $in: users } })).deletedCount,
     // also the ones real supervisors were given for seeded drivers, and the ones inside seeded organizations

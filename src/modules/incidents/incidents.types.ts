@@ -5,7 +5,7 @@ import { Incident } from './incidents.model';
 // One incident as returned by the repository queries
 export type IncidentRow = Pick<
   Incident,
-  'trip' | 'driver' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review'
+  'trip' | 'driver' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review' | 'dispute'
 > & { _id: Types.ObjectId; driverName?: string | null };
 
 // What findOverview returns: the top incidents + counts for all matching incidents
@@ -22,6 +22,7 @@ export type IncidentOverviewFilter = {
   since?: Date;
   severities?: IncidentSeverity[];
   reviewStatus?: ReviewStatus; // omitted = everything except false detections
+  disputed?: boolean; // only events with an open dispute
 };
 
 // findByTrip's input (trip map)

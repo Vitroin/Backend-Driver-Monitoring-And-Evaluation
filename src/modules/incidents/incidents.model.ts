@@ -1,4 +1,4 @@
-import { IncidentSeverity, IncidentType, ReviewStatus } from '@common/enums';
+import { IncidentAction, IncidentSeverity, IncidentType, ReviewStatus } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
@@ -30,9 +30,33 @@ export class IncidentReview {
 
   @Prop({ type: Date, default: null })
   reviewedAt: Date | null;
+
+  // What was done about a confirmed event; null = not recorded
+  @Prop({ type: String, enum: IncidentAction, default: null })
+  action: IncidentAction | null;
 }
 
 const IncidentReviewSchema = SchemaFactory.createForClass(IncidentReview);
+
+// The driver disagrees with the event. Open until staff review the event; that review's status is the answer:
+// FALSE_POSITIVE accepts the dispute, CONFIRMED rejects it.
+@Schema({ _id: false })
+export class IncidentDispute {
+  @Prop({ type: String, required: true })
+  comment: string;
+
+  @Prop({ type: Date, required: true })
+  disputedAt: Date;
+
+  @Prop({ type: Boolean, default: true })
+  open: boolean;
+
+  // The staff member's answer to the driver
+  @Prop({ type: String, default: null })
+  reply: string | null;
+}
+
+const IncidentDisputeSchema = SchemaFactory.createForClass(IncidentDispute);
 
 /*
  * One event detected during a trip (e.g. harsh braking, eye closure).
@@ -89,6 +113,10 @@ export class Incident {
   // A FALSE_POSITIVE event no longer counts toward the trip's score
   @Prop({ type: IncidentReviewSchema, default: () => ({}) })
   review: IncidentReview;
+
+  // null = the driver didn't dispute it; once per event
+  @Prop({ type: IncidentDisputeSchema, default: null })
+  dispute: IncidentDispute | null;
 
   createdAt: Date;
   updatedAt: Date;

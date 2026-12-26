@@ -10,8 +10,9 @@ import { ReportsModule } from './reports/reports.module';
 import { SupervisionModule } from './supervision/supervision.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
 import { FleetModule } from './fleet/fleet.module';
+import { DefectsModule } from './defects/defects.module';
 
-const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule, VehiclesModule, FleetModule];
+const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule, VehiclesModule, FleetModule, DefectsModule];
 
 @Module({
   imports: modules,

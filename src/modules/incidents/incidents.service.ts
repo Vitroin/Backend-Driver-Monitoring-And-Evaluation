@@ -1,6 +1,6 @@
 import type { DataResponseDto } from '@common';
 import { ReviewStatus } from '@common/enums';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { IncidentsRepository } from './incidents.repository';
 import type { IncidentRow, TripIncidentFilter } from './incidents.types';
@@ -11,8 +11,8 @@ import type { IncidentReview } from './incidents.model';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
-/** GET /incidents: the drivers' filters, plus the review status and paging. */
-export type ScopedIncidentsQuery = MyIncidentsQueryDto & { reviewStatus?: ReviewStatus; page?: number };
+/** GET /incidents: the drivers' filters, plus the review status, open disputes and paging. */
+export type ScopedIncidentsQuery = MyIncidentsQueryDto & { reviewStatus?: ReviewStatus; disputed?: 'true'; page?: number };
 
 @Injectable()
 export class IncidentsService {
@@ -33,7 +33,7 @@ export class IncidentsService {
 
   private async overview(
     match: Record<string, unknown>,
-    { tripId, sinceDays, severity, limit, reviewStatus, page = 1 }: ScopedIncidentsQuery,
+    { tripId, sinceDays, severity, limit, reviewStatus, disputed, page = 1 }: ScopedIncidentsQuery,
     withDriverName: boolean,
   ): Promise<DataResponseDto<IncidentsOverviewDto>> {
     const { incidents, total, byType } = await this.incidentsRepository.findOverview(
@@ -43,6 +43,7 @@ export class IncidentsService {
         since: sinceDays ? daysAgo(sinceDays) : undefined,
         severities: severity,
         reviewStatus,
+        disputed: disputed === 'true',
       },
       limit,
       { withDriverName, skip: (page - 1) * limit },
@@ -63,11 +64,25 @@ export class IncidentsService {
           clipUrl: i.clipUrl,
           pointsDeducted: i.pointsDeducted,
           reviewStatus: i.review?.status ?? ReviewStatus.PENDING,
+          action: i.review?.action ?? null,
+          dispute: i.dispute
+            ? { comment: i.dispute.comment, open: i.dispute.open, reply: i.dispute.reply, disputedAt: i.dispute.disputedAt.toISOString() }
+            : null,
         })),
         total,
         byType,
       },
     };
+  }
+
+  /** A driver disagrees with one of their own events. Staff answer it by reviewing the event. */
+  async dispute(driverId: Types.ObjectId, id: Types.ObjectId, comment: string): Promise<{ message: string }> {
+    const incident = await this.incidentsRepository.findOne({ _id: id, driver: driverId });
+    if (!incident) throw new NotFoundException('Event not found');
+    if (!(await this.incidentsRepository.addDispute(id, comment))) {
+      throw new ConflictException('This event was already disputed or dismissed');
+    }
+    return { message: 'Dispute sent' };
   }
 
   // ---------- used by other modules ----------
@@ -82,8 +97,8 @@ export class IncidentsService {
   }
 
   // Used by TripsService.reviewEvent, which re-scores the trip afterwards
-  setReview(id: Types.ObjectId, review: IncidentReview) {
-    return this.incidentsRepository.setReview(id, review);
+  setReview(id: Types.ObjectId, review: IncidentReview, disputeReply?: string | null) {
+    return this.incidentsRepository.setReview(id, review, disputeReply);
   }
 
   countedSummary(tripId: Types.ObjectId) {

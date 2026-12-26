@@ -1,7 +1,7 @@
 import type { DataResponseDto } from '@common';
 import { IncidentType, Permission, ReviewStatus, UserRole } from '@common/enums';
 import { IncidentsService } from '@modules/incidents/incidents.service';
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
 import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
@@ -178,13 +178,14 @@ export class TripsService {
     // Same rule as the trip: a viewer who can't see the trip can't review its events
     await this.findViewableTrip(viewer, incident.trip);
 
+    // Reviewing an event also settles the driver's dispute, if one is open
+    const hasOpenDispute = !!incident.dispute?.open;
+    if (dto.reply && !hasOpenDispute) throw new UnprocessableEntityException('There is no open dispute to reply to');
+
     return this.transactions.run(async () => {
-      const updated = await this.incidentsService.setReview(incidentId, {
-        status: dto.status,
-        comment: dto.comment,
-        reviewer: viewer._id,
-        reviewedAt: new Date(),
-      });
+      const { status, comment, action, reply } = dto;
+      const review = { status, comment, action, reviewer: viewer._id, reviewedAt: new Date() };
+      const updated = await this.incidentsService.setReview(incidentId, review, hasOpenDispute ? reply : undefined);
 
       // Re-score from the events that still count (simplified: each event keeps its stored pointsDeducted)
       const { points, count } = await this.incidentsService.countedSummary(incident.trip);

@@ -16,7 +16,7 @@ export class IncidentsRepository extends BaseRepository<Incident> {
   // `match` is one driver (uses the { driver, occurredAt } index) or a DriverScope for staff lists.
   // aggregate() doesn't auto-cast strings to ObjectId like find() does, so `match` must hold ObjectIds.
   async findOverview(
-    { match, trip, since, severities, reviewStatus }: IncidentOverviewFilter,
+    { match, trip, since, severities, reviewStatus, disputed }: IncidentOverviewFilter,
     limit: number,
     { withDriverName = false, skip = 0 } = {},
   ) {
@@ -30,6 +30,7 @@ export class IncidentsRepository extends BaseRepository<Incident> {
             ...(severities?.length ? { severity: { $in: severities } } : {}),
             // Events dismissed as false detections don't count, unless they are asked for
             'review.status': reviewStatus ?? { $ne: ReviewStatus.FALSE_POSITIVE },
+            ...(disputed ? { 'dispute.open': true } : {}),
           },
         },
         {
@@ -51,6 +52,8 @@ export class IncidentsRepository extends BaseRepository<Incident> {
                   clipUrl: 1,
                   pointsDeducted: 1,
                   'review.status': 1,
+                  'review.action': 1,
+                  dispute: 1,
                 },
               },
               // Staff lists: the driver's name, looked up only for the incidents returned
@@ -101,9 +104,18 @@ export class IncidentsRepository extends BaseRepository<Incident> {
       .exec();
   }
 
-  // Event review: replaces the review and returns the updated incident
-  setReview(id: Types.ObjectId, review: IncidentReview) {
-    return this.incidentModel.findByIdAndUpdate(id, { review }, { new: true, runValidators: true }).exec();
+  // Event review: replaces the review, settles the dispute if there is one, and returns the updated incident
+  setReview(id: Types.ObjectId, review: IncidentReview, disputeReply?: string | null) {
+    const settled = disputeReply === undefined ? {} : { 'dispute.open': false, 'dispute.reply': disputeReply };
+    return this.updateById(id.toString(), { $set: { review, ...settled } });
+  }
+
+  // null when the event was already disputed, or already dismissed as a false detection
+  addDispute(id: Types.ObjectId, comment: string) {
+    return this.updateOne(
+      { _id: id, dispute: null, 'review.status': { $ne: ReviewStatus.FALSE_POSITIVE } },
+      { $set: { dispute: { comment, disputedAt: new Date(), open: true, reply: null } } },
+    );
   }
 
   // Points lost and number of events over the trip's events that still count (not FALSE_POSITIVE)

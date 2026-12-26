@@ -12,7 +12,15 @@ import type { User } from '@modules/users/user.model';
 export type TripTotals = { trips: number; distanceKm: number; durationSeconds: number };
 export type MapTripRow = Pick<
   Trip,
-  'code' | 'status' | 'startedAt' | 'durationSeconds' | 'distanceKm' | 'speedLimitKmh' | 'driver' | 'organization'
+  | 'code'
+  | 'status'
+  | 'startedAt'
+  | 'durationSeconds'
+  | 'distanceKm'
+  | 'speedLimitKmh'
+  | 'driver'
+  | 'organization'
+  | 'vehicleId'
 > & { _id: Types.ObjectId };
 
 const EMPTY_TOTALS: TripTotals = { trips: 0, distanceKm: 0, durationSeconds: 0 };
@@ -170,7 +178,7 @@ export class TripsRepository extends BaseRepository<Trip> {
   findMapTrip(tripId: string | Types.ObjectId): Promise<MapTripRow | null> {
     return this.tripModel
       .findById(tripId)
-      .select('code status startedAt durationSeconds distanceKm speedLimitKmh driver organization')
+      .select('code status startedAt durationSeconds distanceKm speedLimitKmh driver organization vehicleId')
       .lean<MapTripRow>()
       .exec();
   }

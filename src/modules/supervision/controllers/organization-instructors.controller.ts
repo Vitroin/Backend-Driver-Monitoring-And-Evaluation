@@ -4,7 +4,7 @@ import { PermissionsGuard, RequiredPermissions } from '@modules/access';
 import { Controller, Get, NotFoundException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { SupervisionService } from './supervision.service';
+import { SupervisionService } from '../supervision.service';
 
 // The instructor picker of the trainee registry. Same module and permission as OrganizationDriversController.
 @ApiBearerAuth()

@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReportsService } from './reports.service';
+import { ReportsService } from '../reports.service';
 
 describe('ReportsService.generateReportDataFor', () => {
   const tripsService = { resolveDashboardDriver: vi.fn() };

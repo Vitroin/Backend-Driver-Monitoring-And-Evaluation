@@ -2,8 +2,8 @@ import { UserRole } from '@common/enums';
 import { OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { Types } from 'mongoose';
-import { registerDriverSchema } from './register-driver.dto';
-import { SupervisionService } from './supervision.service';
+import { registerDriverSchema } from '../dtos';
+import { SupervisionService } from '../supervision.service';
 
 describe('SupervisionService.registerDriver', () => {
   const organizationId = new Types.ObjectId();

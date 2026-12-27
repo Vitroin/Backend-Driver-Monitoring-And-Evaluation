@@ -7,9 +7,8 @@ import { minutes, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
-import { registerDriverSchema, type RegisterDriverDto } from './register-driver.dto';
-import { SupervisionService } from './supervision.service';
-import { updateDriverSchema, type UpdateDriverDto } from './update-driver.dto';
+import { registerDriverSchema, type RegisterDriverDto, updateDriverSchema, type UpdateDriverDto } from '../dtos';
+import { SupervisionService } from '../supervision.service';
 
 // The organization's driver registry. It lives in SupervisionModule, not OrganizationsModule,
 // because registering can assign an instructor, and SupervisionModule already imports OrganizationsModule

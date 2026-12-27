@@ -1,7 +1,7 @@
 import { UserRole, UserStatus } from '@common/enums';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SupervisionService } from './supervision.service';
+import { SupervisionService } from '../supervision.service';
 
 describe('SupervisionService.listVisibleDrivers', () => {
   const usersService = { findDrivers: vi.fn() };

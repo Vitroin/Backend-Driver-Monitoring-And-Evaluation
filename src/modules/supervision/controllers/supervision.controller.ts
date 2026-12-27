@@ -4,14 +4,15 @@ import { Types } from 'mongoose';
 import { AllowedRoles, BaseResponseSchema, CurrentUser } from '@common';
 import type { MessageResponseDto } from '@common';
 import { OWNER_ROLES } from '@modules/organizations/organizations.enum';
-import { SupervisionService } from './supervision.service';
-import { type AssignSupervisionDto, assignSupervisionSchema } from './assign-supervision.dto';
+import { SupervisionService } from '../supervision.service';
 import {
+  type AssignSupervisionDto,
+  assignSupervisionSchema,
   type UnassignSupervisionParam,
   unassignSupervisionParamSchema,
   type UnassignSupervisionQuery,
   unassignSupervisionQuerySchema,
-} from './unassign-supervision.dto';
+} from '../dtos';
 
 // Every organization type's owner role (school administrator, fleet manager, insurance manager)
 const OWNERS = Object.values(OWNER_ROLES);

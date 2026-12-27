@@ -19,8 +19,7 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
     return rows.map((row) => row.driver);
   }
 
-
-  //Todo: LOOK OVER MODULAR ARCHITECTURE OF SUPERVISIORS TO KEEP OR NOT 
+  //Todo: LOOK OVER MODULAR ARCHITECTURE OF SUPERVISIORS TO KEEP OR NOT
 
   /** Sets the driver's one instructor, replacing any earlier one. */
   replaceInstructor(organization: Types.ObjectId, driver: Types.ObjectId, supervisor: Types.ObjectId) {
@@ -35,7 +34,8 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
 
   /** Assigns a newly registered fleet driver to their managers. */
   assignManagers(organization: Types.ObjectId, driver: Types.ObjectId, managers: Types.ObjectId[]) {
-    return this.model.insertMany(managers.map((supervisor) => ({ organization, driver, supervisor })));
+    const assignments = managers.map((supervisor) => ({ organization, driver, supervisor }));
+    return this.model.insertMany(assignments);
   }
 
   /** The supervisions of these drivers in the organization, each with its supervisor's name. */

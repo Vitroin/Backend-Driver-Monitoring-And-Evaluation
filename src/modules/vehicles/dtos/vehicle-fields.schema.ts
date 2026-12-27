@@ -16,7 +16,7 @@ export const vehicleDetailFields = {
     example: 80,
   }),
   type: z.enum(VehicleType).nullable().optional(),
-  maxLoadKg: z.number().positive().max(100_000).nullable().optional().meta({ example: 1200 }),
+  maxLoadKg: z.number().min(1).max(100_000).nullable().optional().meta({ example: 1200 }),
   hazmatApproved: z.boolean().optional().meta({ description: 'May carry hazardous goods' }),
   registrationExpiresOn: calendarDateSchema.nullable().optional(),
   insuranceExpiresOn: calendarDateSchema.nullable().optional(),

@@ -12,8 +12,7 @@ import { mongo, Types } from 'mongoose';
 import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
 import { UserRole } from '@common/enums';
-import type { RegisterDriverDto } from './register-driver.dto';
-import type { UpdateDriverDto } from './update-driver.dto';
+import type { RegisterDriverDto, UpdateDriverDto } from './dtos';
 import { AccessService, type Viewer } from '@modules/access';
 
 @Injectable()
@@ -189,6 +188,7 @@ export class SupervisionService {
     };
   }
 
+  
   /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
   async listInstructors(organizationId: Types.ObjectId) {
     const organization = await this.organizationsService.findById(organizationId.toString());

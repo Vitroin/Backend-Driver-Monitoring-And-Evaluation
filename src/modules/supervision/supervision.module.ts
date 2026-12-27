@@ -1,15 +1,15 @@
 import { Module } from '@nestjs/common';
 import { SupervisionService } from './supervision.service';
-import { SupervisionController } from './supervision.controller';
+import { SupervisionController } from './controllers/supervision.controller';
 import { OrganizationsModule } from '@modules/organizations/organizations.module';
 import { UsersModule } from '@modules/users/users.module';
 import { SupervisionRepository } from './supervision.repository';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Supervision, SupervisionSchema } from './supervision.model';
 import { AccessModule } from '@modules/access';
-import { OrganizationDriversController } from './organization-drivers.controller';
-import { OrganizationInstructorsController } from './organization-instructors.controller';
-import { DriversController } from './drivers.controller';
+import { OrganizationDriversController } from './controllers/organization-drivers.controller';
+import { OrganizationInstructorsController } from './controllers/organization-instructors.controller';
+import { DriversController } from './controllers/drivers.controller';
 
 @Module({
   imports: [

@@ -8,10 +8,10 @@ import { Injectable, InternalServerErrorException, Logger, NotFoundException } f
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { DriverReportData, ReportLanguage } from './driver-report-data';
-import { reportTranslations } from './report-translations';
-import { RECENT_TRIPS_COUNT } from './reports.constants';
-import { rtlPdfMake } from './rtl-pdfmake';
+import type { DriverReportData, ReportLanguage } from './pdf/driver-report-data';
+import { reportTranslations } from './pdf/report-translations';
+import { RECENT_TRIPS_COUNT } from './pdf/reports.constants';
+import { rtlPdfMake } from './pdf/rtl-pdfmake';
 
 @Injectable()
 export class ReportsService {

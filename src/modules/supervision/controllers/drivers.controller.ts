@@ -3,7 +3,7 @@ import { DRIVER_LIST_VIEWERS } from '@modules/access';
 import type { UserDocument } from '@modules/users/user.model';
 import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { SupervisionService } from './supervision.service';
+import { SupervisionService } from '../supervision.service';
 
 // The drivers whose dashboards (/drivers/:driverId/...) the logged-in staff member can open.
 @ApiBearerAuth()

@@ -31,6 +31,12 @@ describe('vehicle DTOs', () => {
     expect(updateVehicleSchema.safeParse({}).success).toBe(false);
   });
 
+  it('refuses a maximum load under 1 kg, like the model does', () => {
+    expect(createVehicleSchema.safeParse({ label: 'Van 1', maxLoadKg: 0.5 }).success).toBe(false);
+    expect(updateVehicleSchema.safeParse({ maxLoadKg: 0.5 }).success).toBe(false);
+    expect(updateVehicleSchema.safeParse({ maxLoadKg: 1 }).success).toBe(true);
+  });
+
   it('update keeps only the fields sent, so the others are not overwritten', () => {
     expect(updateVehicleSchema.parse({ plate: null })).toEqual({ plate: null });
   });

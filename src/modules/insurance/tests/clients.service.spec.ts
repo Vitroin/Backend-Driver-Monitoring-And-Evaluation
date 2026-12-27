@@ -1,0 +1,94 @@
+import { UserRole, UserStatus } from '@common/enums';
+import { Types } from 'mongoose';
+import { ClientStatus } from '../clients/client.model';
+import { ClientsService } from '../clients/clients.service';
+import { updateClientSchema } from '../clients/dtos';
+
+describe('ClientsService', () => {
+  const [organization, driverId, clientId] = Array.from({ length: 3 }, () => new Types.ObjectId());
+  const employee = { _id: new Types.ObjectId(), role: UserRole.INSURANCE_ANALYST, organization };
+  const terms = { car: 'Elantra 2022', requiredTrips: 10, minTripKm: 5 };
+  const row = {
+    _id: clientId,
+    organization,
+    driver: { _id: driverId, fullName: 'Youssef Nabil', email: 'y@example.com', status: UserStatus.WAITING_FOR_ACTIVATION },
+    ...terms,
+    status: ClientStatus.INVITED,
+    acceptedAt: null,
+    createdAt: new Date('2026-12-27T00:00:00.000Z'),
+  };
+
+  const clients = { create: vi.fn(), findWithAccount: vi.fn(), count: vi.fn(), updateOne: vi.fn() };
+  const auth = { inviteUser: vi.fn(), deactivateUser: vi.fn() };
+  const organizations = { resendDriverInvitation: vi.fn() };
+  const transactions = { run: (work: () => Promise<unknown>) => work() };
+  const service = new ClientsService(clients as never, auth as never, organizations as never, transactions as never);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    auth.inviteUser.mockResolvedValue({ _id: driverId, passwordHash: 'secret' });
+    clients.create.mockResolvedValue({ _id: clientId });
+    clients.findWithAccount.mockResolvedValue([row]);
+    clients.updateOne.mockResolvedValue({ driver: driverId, acceptedAt: null });
+  });
+
+  it("creates a driver account in the insurer's organization, and the client", async () => {
+    const { data } = await service.register(employee, { name: 'Youssef Nabil', email: 'y@example.com', ...terms });
+    expect(auth.inviteUser).toHaveBeenCalledWith({
+      fullName: 'Youssef Nabil',
+      email: 'y@example.com',
+      role: UserRole.DRIVER,
+      organization: organization.toString(),
+    });
+    expect(clients.create).toHaveBeenCalledWith({ organization, driver: driverId, ...terms });
+    expect(data).toMatchObject({ driver: { name: 'Youssef Nabil' }, status: ClientStatus.INVITED, ...terms });
+    expect(JSON.stringify(data)).not.toContain('secret');
+  });
+
+  it("answers 404 for another insurer's client, and changes nothing", async () => {
+    clients.findWithAccount.mockResolvedValue([]);
+    for (const action of [
+      () => service.get(employee, clientId),
+      () => service.update(employee, clientId, { requiredTrips: 5 }),
+      () => service.resendInvitation(employee, clientId),
+      () => service.withdraw(employee, clientId),
+    ]) {
+      await expect(action()).rejects.toMatchObject({ status: 404 });
+    }
+    expect(clients.findWithAccount).toHaveBeenCalledWith({ _id: clientId, organization });
+    expect(clients.updateOne).not.toHaveBeenCalled();
+    expect(auth.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('only changes the terms while the client is invited', async () => {
+    await service.update(employee, clientId, { requiredTrips: 5 });
+    expect(clients.updateOne).toHaveBeenCalledWith(
+      { _id: clientId, status: { $in: [ClientStatus.INVITED] } },
+      { $set: { requiredTrips: 5 } },
+    );
+    clients.updateOne.mockResolvedValue(null);
+    await expect(service.update(employee, clientId, { requiredTrips: 5 })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('closes the account of a withdrawn client who never accepted, and keeps it for one who did', async () => {
+    await service.withdraw(employee, clientId);
+    expect(auth.deactivateUser).toHaveBeenCalledWith(driverId.toString(), employee._id.toString());
+
+    auth.deactivateUser.mockClear();
+    clients.updateOne.mockResolvedValue({ driver: driverId, acceptedAt: new Date() });
+    await service.withdraw(employee, clientId);
+    expect(auth.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('does not send a new link to a withdrawn client', async () => {
+    clients.findWithAccount.mockResolvedValue([{ ...row, status: ClientStatus.WITHDRAWN }]);
+    await expect(service.resendInvitation(employee, clientId)).rejects.toMatchObject({ status: 409 });
+    expect(organizations.resendDriverInvitation).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty change, and changing the name or email', () => {
+    expect(updateClientSchema.safeParse({}).success).toBe(false);
+    expect(updateClientSchema.safeParse({ email: 'new@example.com' }).success).toBe(false);
+    expect(updateClientSchema.safeParse({ minTripKm: 3 }).data).toEqual({ minTripKm: 3 });
+  });
+});

@@ -142,8 +142,11 @@ export class AuthService implements OnModuleInit {
     return { message: 'Password changed successfully', data: { tokens } };
   }
 
-  /** Creates the user with a random unusable password and emails them a link to set their own. */
-  async inviteUser(inviteUserDto: InviteUserDto): Promise<MessageResponseDto> {
+  /**
+   * Creates the user with a random unusable password and emails them a link to set their own.
+   * Returns the whole user, password hash included: never send it as a response.
+   */
+  async inviteUser(inviteUserDto: InviteUserDto): Promise<UserDocument> {
     const passwordHash = await this.hashingService.hashPassword(crypto.randomUUID());
 
     let user: UserDocument;
@@ -156,7 +159,7 @@ export class AuthService implements OnModuleInit {
     }
 
     await this.sendInvitationEmail(user);
-    return { message: 'User invited successfully' };
+    return user;
   }
 
   async acceptInvitation(dto: AcceptInvitationDto): Promise<MessageResponseDto> {

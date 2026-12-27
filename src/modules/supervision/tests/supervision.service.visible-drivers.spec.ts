@@ -6,7 +6,7 @@ import { SupervisionService } from '../supervision.service';
 describe('SupervisionService.listVisibleDrivers', () => {
   const usersService = { findDrivers: vi.fn() };
   const accessService = { resolveScope: vi.fn() };
-  const service = new SupervisionService({} as never, usersService as never, {} as never, accessService as never);
+  const service = new SupervisionService({} as never, usersService as never, {} as never, accessService as never, {} as never);
 
   const org = new Types.ObjectId();
   const viewer = { _id: new Types.ObjectId(), role: UserRole.DRIVER_INSTRUCTOR, organization: org };

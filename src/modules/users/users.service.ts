@@ -86,7 +86,7 @@ export class UsersService {
   }
 
   // Email is unique only inside one organization (one person can have accounts in several), so a lookup
-  // by email always names the organization. Used to find a user right after inviting them.
+  // by email always names the organization.
   async findByEmailInOrganization(email: string, organizationId: string) {
     return this.usersRepository.findOne({
       email: email.toLowerCase(),
@@ -108,6 +108,11 @@ export class UsersService {
       { fullName: 1, email: 1, status: 1, createdAt: 1, licenseExpiresOn: 1, hazmatQualified: 1 },
       { sort: { fullName: 1 } },
     );
+  }
+
+  /** Every driver account with this email, in any organization. Deactivated ones are left out. */
+  findDriversByEmail(email: string) {
+    return this.usersRepository.find({ email, role: UserRole.DRIVER, status: { $ne: UserStatus.INACTIVE } }, { organization: 1 });
   }
 
   /** An organization's drivers by name; with `driverIds`, only those. Inactive ones included. */

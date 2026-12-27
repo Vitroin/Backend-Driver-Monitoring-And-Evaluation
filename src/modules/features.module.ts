@@ -11,8 +11,10 @@ import { SupervisionModule } from './supervision/supervision.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
 import { FleetModule } from './fleet/fleet.module';
 import { DefectsModule } from './defects/defects.module';
+import { ConsentsModule } from './consents/consents.module';
+import { InsuranceModule } from './insurance/insurance.module';
 
-const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule, VehiclesModule, FleetModule, DefectsModule];
+const modules = [UsersModule, OrganizationsModule, AuthModule, TripsModule, IncidentsModule, FastApiModule, NotificationsModule, ReportsModule, SupervisionModule, VehiclesModule, FleetModule, DefectsModule, ConsentsModule, InsuranceModule];
 
 @Module({
   imports: modules,

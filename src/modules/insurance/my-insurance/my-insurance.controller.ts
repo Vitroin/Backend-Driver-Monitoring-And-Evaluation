@@ -1,0 +1,56 @@
+import { AllowedRoles, BaseResponseSchema, CurrentUser } from '@common';
+import { UserRole } from '@common/enums';
+import type { UserDocument } from '@modules/users/user.model';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { acceptTermsSchema, type AcceptTermsDto } from './accept-terms.dto';
+import { myInsuranceSchema } from './my-insurance.response';
+import { MyInsuranceService } from './my-insurance.service';
+
+// The logged-in driver's own insurance application. The insurer's side is ClientsController.
+@ApiBearerAuth()
+@ApiResponse({ status: 401, description: 'Not logged in' })
+@ApiResponse({ status: 404, description: 'I have no insurance application' })
+@AllowedRoles([UserRole.DRIVER])
+@Controller('me/insurance')
+export class MyInsuranceController {
+  constructor(private readonly myInsuranceService: MyInsuranceService) {}
+
+  @ApiOperation({ summary: 'My application: the insurer, what it asks for, and the status' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(myInsuranceSchema) })
+  @Get()
+  get(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.get(driver);
+  }
+
+  @ApiOperation({
+    summary: 'Accept the terms',
+    description:
+      'Send the requiredTrips and minTripKm that were shown. The insurer can then see the trips I start for it, routes included. Never my other trips.',
+  })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'I already answered, or the terms changed since I read them' })
+  @HttpCode(HttpStatus.OK)
+  @Post('accept')
+  accept(@CurrentUser() driver: UserDocument, @Body({ schema: acceptTermsSchema }) dto: AcceptTermsDto) {
+    return this.myInsuranceService.accept(driver, dto);
+  }
+
+  @ApiOperation({ summary: 'Refuse. This is final' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'I already answered' })
+  @HttpCode(HttpStatus.OK)
+  @Post('refuse')
+  refuse(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.refuse(driver);
+  }
+
+  @ApiOperation({ summary: 'Stop after accepting; the insurer loses access to my trips. This is final' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'I did not accept, or the application is already closed' })
+  @HttpCode(HttpStatus.OK)
+  @Post('stop')
+  stop(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.stop(driver);
+  }
+}

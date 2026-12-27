@@ -52,8 +52,9 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'User invited successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @Post('invite')
-  inviteUser(@Body({ schema: inviteUserSchema }) userData: InviteUserDto): Promise<MessageResponseDto> {
-    return this.authService.inviteUser(userData);
+  async inviteUser(@Body({ schema: inviteUserSchema }) userData: InviteUserDto): Promise<MessageResponseDto> {
+    await this.authService.inviteUser(userData);
+    return { message: 'User invited successfully' };
   }
 
   @ApiOperation({

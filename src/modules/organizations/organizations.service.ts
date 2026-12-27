@@ -6,7 +6,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -37,7 +36,7 @@ export class OrganizationsService {
         const organization = await this.organizationsRepository.create(
           this.organizationsFactory.createOrganization(createOrganizationDto),
         );
-        await this.authService.inviteUser({
+        const owner = await this.authService.inviteUser({
           fullName,
           email,
           age,
@@ -45,9 +44,6 @@ export class OrganizationsService {
           role: OWNER_ROLES[organizationType],
           organization: organization.id,
         });
-        // inviteUser only returns a message, so the new owner is found by email in the new organization
-        const owner = await this.usersService.findByEmailInOrganization(email, organization.id);
-        if (!owner) throw new InternalServerErrorException('Organization owner was not created');
         organization.organizationOwner = owner._id;
         return organization.save();
       });
@@ -223,11 +219,8 @@ export class OrganizationsService {
 
       const role = OWNER_ROLES[organizationType];
       if (member) await this.usersService.setRole(member._id, role);
-      else await this.authService.inviteUser({ fullName, email, role, organization: organization.id });
-
-      // inviteUser only returns a message, so someone new is found by email
-      const owner = member ?? (await this.usersService.findByEmailInOrganization(email, organization.id));
-      if (!owner) throw new InternalServerErrorException('Organization owner was not created');
+      const owner =
+        member ?? (await this.authService.inviteUser({ fullName, email, role, organization: organization.id }));
       await this.organizationsRepository.updateById(organization.id, { $set: { organizationOwner: owner._id } });
     });
     return { message: 'Owner changed' };
@@ -238,19 +231,6 @@ export class OrganizationsService {
     const organization = await this.organizationsRepository.findById(id);
     if (!organization) throw new NotFoundException('Organization not found');
     return organization;
-  }
-
-  /** Creates a DRIVER account in the organization and emails the setup link. 409 if the email is taken. */
-  async inviteDriver(organizationId: Types.ObjectId, fullName: string, email: string) {
-    await this.authService.inviteUser({
-      fullName,
-      email,
-      role: UserRole.DRIVER,
-      organization: organizationId.toString(),
-    });
-    const driver = await this.usersService.findByEmailInOrganization(email, organizationId.toString());
-    if (!driver) throw new InternalServerErrorException('Driver was not created');
-    return driver;
   }
 
   /** The editor's organization and one of its employees, or a 404: never the owner, a driver, or someone elsewhere. */

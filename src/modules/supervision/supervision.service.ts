@@ -1,3 +1,4 @@
+import { AuthService } from '@modules/auth/auth.service';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { UsersService } from '@modules/users/users.service';
 import { SupervisionRepository } from './supervision.repository';
@@ -22,6 +23,7 @@ export class SupervisionService {
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
     private readonly accessService: AccessService,
+    private readonly authService: AuthService,
   ) {}
 
   async assign(organizationId: string, supervisorId: string, driverId: string): Promise<MessageResponseDto> {
@@ -85,7 +87,12 @@ export class SupervisionService {
     const managers = instructor ? [] : supervisors;
 
     // Creates the driver and sends the setup email (409 if the email is taken)
-    const driver = await this.organizationsService.inviteDriver(_id, dto.name, dto.email);
+    const driver = await this.authService.inviteUser({
+      fullName: dto.name,
+      email: dto.email,
+      role: UserRole.DRIVER,
+      organization: _id.toString(),
+    });
 
     if (instructor) await this.supervisionsRepository.replaceInstructor(_id, driver._id, instructor._id);
     if (managers.length) {

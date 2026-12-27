@@ -36,7 +36,8 @@ describe('OrganizationsService.changeOwner', () => {
 
   it('invites someone new as the owner, and removes the old one', async () => {
     const invited = member(UserRole.SCHOOL_ADMINISTRATOR, UserStatus.WAITING_FOR_ACTIVATION);
-    users.findByEmailInOrganization.mockResolvedValueOnce(null).mockResolvedValueOnce(invited);
+    users.findByEmailInOrganization.mockResolvedValue(null);
+    auth.inviteUser.mockResolvedValueOnce(invited);
     await change();
 
     expect(auth.inviteUser).toHaveBeenCalledWith({ ...dto, role: UserRole.SCHOOL_ADMINISTRATOR, organization: orgId.toString() });

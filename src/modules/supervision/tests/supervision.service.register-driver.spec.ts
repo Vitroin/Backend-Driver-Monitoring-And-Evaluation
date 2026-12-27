@@ -13,8 +13,9 @@ describe('SupervisionService.registerDriver', () => {
 
   const supervisions = { replaceInstructor: vi.fn(), assignManagers: vi.fn() };
   const users = { findInOrganization: vi.fn() };
-  const organizations = { getById: vi.fn(), inviteDriver: vi.fn() };
-  const service = new SupervisionService(supervisions as never, users as never, organizations as never, {} as never);
+  const organizations = { getById: vi.fn() };
+  const auth = { inviteUser: vi.fn() };
+  const service = new SupervisionService(supervisions as never, users as never, organizations as never, {} as never, auth as never);
 
   const register = (organizationType: OrganizationTypes, extra: object = {}) => {
     organizations.getById.mockResolvedValue({ _id: organizationId, organizationType });
@@ -27,7 +28,7 @@ describe('SupervisionService.registerDriver', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     users.findInOrganization.mockResolvedValue([mona, omar]);
-    organizations.inviteDriver.mockResolvedValue(driver);
+    auth.inviteUser.mockResolvedValue(driver);
   });
 
   it('assigns a fleet driver to their managers, ignoring repeats', async () => {
@@ -46,6 +47,12 @@ describe('SupervisionService.registerDriver', () => {
 
   it.each([OrganizationTypes.FLEET_COMPANY, OrganizationTypes.DRIVING_SCHOOL])('registers without anyone (%s)', async (type) => {
     const { data } = await register(type);
+    expect(auth.inviteUser).toHaveBeenCalledWith({
+      fullName: 'Youssef Nabil',
+      email: 'y@example.com',
+      role: UserRole.DRIVER,
+      organization: organizationId.toString(),
+    });
     expect(data).toMatchObject({ instructor: null, managers: [] });
     expect(supervisions.replaceInstructor).not.toHaveBeenCalled();
     expect(supervisions.assignManagers).not.toHaveBeenCalled();
@@ -58,7 +65,7 @@ describe('SupervisionService.registerDriver', () => {
     ['managers in a school', OrganizationTypes.DRIVING_SCHOOL, { managerIds: [mona._id.toString()] }],
   ])('refuses %s before creating the driver', async (_case, type, extra) => {
     await expect(register(type, extra)).rejects.toThrow(UnprocessableEntityException);
-    expect(organizations.inviteDriver).not.toHaveBeenCalled();
+    expect(auth.inviteUser).not.toHaveBeenCalled();
   });
 
   it('refuses fields it does not know', () => {

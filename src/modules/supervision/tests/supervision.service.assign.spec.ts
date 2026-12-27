@@ -10,7 +10,7 @@ describe('SupervisionService.assign', () => {
   const repository = { replaceInstructor: vi.fn(), create: vi.fn() };
   const users = { findDriverInOrganization: vi.fn(), findOne: vi.fn() };
   const organizations = { getById: vi.fn() };
-  const service = new SupervisionService(repository as never, users as never, organizations as never, {} as never);
+  const service = new SupervisionService(repository as never, users as never, organizations as never, {} as never, {} as never);
 
   const assign = (organizationType: OrganizationTypes, status: UserStatus) => {
     organizations.getById.mockResolvedValue({ _id: organizationId, organizationType });

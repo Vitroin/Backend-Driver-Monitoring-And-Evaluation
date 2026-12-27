@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { SupervisionService } from './supervision.service';
 import { SupervisionController } from './controllers/supervision.controller';
 import { OrganizationsModule } from '@modules/organizations/organizations.module';
+import { AuthModule } from '@modules/auth/auth.module';
 import { UsersModule } from '@modules/users/users.module';
 import { SupervisionRepository } from './supervision.repository';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -17,6 +18,7 @@ import { DriversController } from './controllers/drivers.controller';
     UsersModule,
     OrganizationsModule,
     AccessModule,
+    AuthModule,
   ],
   controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, DriversController],
   providers: [SupervisionService, SupervisionRepository],

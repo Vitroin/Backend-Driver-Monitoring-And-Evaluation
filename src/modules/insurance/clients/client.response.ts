@@ -1,0 +1,27 @@
+import { UserStatus } from '@common/enums';
+import { objectIdSchema } from '@common/types';
+import { paginationSchema } from '@modules/trips/response';
+import { z } from 'zod';
+import { ClientStatus } from './client.model';
+
+export const clientSchema = z.object({
+  _id: objectIdSchema,
+  driver: z
+    .object({
+      _id: objectIdSchema,
+      name: z.string().meta({ example: 'Youssef Nabil' }),
+      email: z.email(),
+      status: z.enum(UserStatus).meta({ description: 'waiting_for_activation = has not set a password yet' }),
+    })
+    .nullable(),
+  car: z.string().meta({ example: 'Hyundai Elantra 2022, white' }),
+  requiredTrips: z.number().int().meta({ example: 10 }),
+  minTripKm: z.number().meta({ example: 5 }),
+  status: z.enum(ClientStatus),
+  acceptedAt: z.iso.datetime().nullable().meta({ description: 'null = the client never accepted' }),
+  createdAt: z.iso.datetime(),
+});
+export type ClientDto = z.infer<typeof clientSchema>;
+
+export const clientsPageSchema = z.object({ clients: z.array(clientSchema), pagination: paginationSchema });
+export type ClientsPageDto = z.infer<typeof clientsPageSchema>;

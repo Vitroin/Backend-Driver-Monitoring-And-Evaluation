@@ -1,0 +1,118 @@
+import type { DataResponseDto, MessageResponseDto } from '@common';
+import { UserRole } from '@common/enums';
+import type { Viewer } from '@modules/access';
+import { AuthService } from '@modules/auth/auth.service';
+import { OrganizationsService } from '@modules/organizations/organizations.service';
+import { requireOrganization } from '@modules/organizations/require-organization';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { TransactionService } from '@shared/modules/transactions/transactions.service';
+import { Types } from 'mongoose';
+import { ClientStatus } from './client.model';
+import type { ClientDto, ClientsPageDto } from './client.response';
+import { ClientsRepository, type ClientRow } from './clients.repository';
+import type { ClientsQueryDto, RegisterClientDto, UpdateClientDto } from './dtos';
+
+/** An insurance company's clients. Everything is limited to the employee's own company: other clients are a 404. */
+@Injectable()
+export class ClientsService {
+  constructor(
+    private readonly clientsRepository: ClientsRepository,
+    private readonly authService: AuthService,
+    private readonly organizationsService: OrganizationsService,
+    private readonly transactions: TransactionService,
+  ) {}
+
+  /** Creates the client's account, emails them the setup link and saves what the insurer asks for. All or nothing. */
+  async register(employee: Viewer, { name, email, ...terms }: RegisterClientDto): Promise<DataResponseDto<ClientDto>> {
+    const organization = requireOrganization(employee.organization);
+    const client = await this.transactions.run(async () => {
+      const driver = await this.authService.inviteUser({
+        fullName: name,
+        email,
+        role: UserRole.DRIVER,
+        organization: organization.toString(),
+      });
+      return this.clientsRepository.create({ organization, driver: driver._id, ...terms });
+    });
+    return { message: 'Client registered', data: await this.findOwn(employee, client._id) };
+  }
+
+  /** One page of the company's clients, newest first. */
+  async list(employee: Viewer, { status, page, limit }: ClientsQueryDto): Promise<DataResponseDto<ClientsPageDto>> {
+    const filter = { organization: requireOrganization(employee.organization), ...(status && { status }) };
+    const [rows, total] = await Promise.all([
+      this.clientsRepository.findWithAccount(filter, page, limit),
+      this.clientsRepository.count(filter),
+    ]);
+    return {
+      message: 'Clients',
+      data: { clients: rows.map(toResponse), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } },
+    };
+  }
+
+  async get(employee: Viewer, clientId: Types.ObjectId): Promise<DataResponseDto<ClientDto>> {
+    return { message: 'Client', data: await this.findOwn(employee, clientId) };
+  }
+
+  /** Corrects the car or the trips asked for. Only before the client answers: they accept exactly these terms. */
+  async update(employee: Viewer, clientId: Types.ObjectId, dto: UpdateClientDto): Promise<DataResponseDto<ClientDto>> {
+    await this.change(employee, clientId, [ClientStatus.INVITED], dto);
+    return { message: 'Client updated', data: await this.findOwn(employee, clientId) };
+  }
+
+  /** Emails a new setup link to a client who hasn't set their password yet. */
+  async resendInvitation(employee: Viewer, clientId: Types.ObjectId): Promise<MessageResponseDto> {
+    const { driver, status } = await this.findOwn(employee, clientId);
+    if (!driver || status !== ClientStatus.INVITED) throw new ConflictException('This client is no longer invited');
+    return this.organizationsService.resendDriverInvitation(employee.organization!, new Types.ObjectId(driver._id));
+  }
+
+  /**
+   * Stops the application. A client who never accepted also loses the account, so the emailed link stops working;
+   * one who accepted keeps it, to see their own trips.
+   */
+  async withdraw(employee: Viewer, clientId: Types.ObjectId): Promise<MessageResponseDto> {
+    await this.transactions.run(async () => {
+      const { driver, acceptedAt } = await this.change(employee, clientId, [ClientStatus.INVITED, ClientStatus.DRIVING], {
+        status: ClientStatus.WITHDRAWN,
+      });
+      if (!acceptedAt) await this.authService.deactivateUser(driver.toString(), employee._id.toString());
+    });
+    return { message: 'Application withdrawn' };
+  }
+
+  /** Changes one of the company's clients, only while they have one of these statuses; otherwise a 404 or a 409. */
+  private async change(
+    employee: Viewer,
+    clientId: Types.ObjectId,
+    from: ClientStatus[],
+    fields: UpdateClientDto | { status: ClientStatus },
+  ) {
+    const { status } = await this.findOwn(employee, clientId);
+    // The status is part of the filter, so the client can't accept or stop while this changes
+    const client = await this.clientsRepository.updateOne({ _id: clientId, status: { $in: from } }, { $set: fields });
+    if (!client) throw new ConflictException(`Not possible: this application is ${status}`);
+    return client;
+  }
+
+  private async findOwn(employee: Viewer, _id: Types.ObjectId): Promise<ClientDto> {
+    const organization = requireOrganization(employee.organization);
+    const [client] = await this.clientsRepository.findWithAccount({ _id, organization });
+    if (!client) throw new NotFoundException('Client not found');
+    return toResponse(client);
+  }
+}
+
+function toResponse(client: ClientRow): ClientDto {
+  const { _id, driver, car, requiredTrips, minTripKm, status, acceptedAt, createdAt } = client;
+  return {
+    _id: _id.toString(),
+    driver: driver && { _id: driver._id.toString(), name: driver.fullName, email: driver.email, status: driver.status },
+    car,
+    requiredTrips,
+    minTripKm,
+    status,
+    acceptedAt: acceptedAt?.toISOString() ?? null,
+    createdAt: createdAt.toISOString(),
+  };
+}

@@ -15,6 +15,8 @@ import { Permission, UserRole } from '@common/enums';
 import type { UserDocument } from '@modules/users/user.model';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
 import {
+  type ChangeOwnerDto,
+  changeOwnerSchema,
   type CreateOrganizationDto,
   CreateOrganizationSchema,
   type InviteEmployeeDto,
@@ -83,6 +85,27 @@ export class OrganizationsController {
     @CurrentUser() inviter: UserDocument,
   ) {
     return await this.organizationsService.inviteEmployee(organizationId.toString(), inviter, dto);
+  }
+
+  @ApiBearerAuth()
+  @AllowedRoles([UserRole.SUPER_ADMIN])
+  @ApiOperation({
+    summary: 'Give an organization a new owner',
+    description:
+      'The email of one of its employees, or of someone new, who is invited. The old owner loses the role and is deactivated. For an owner who has not activated yet, sends the invitation again.',
+  })
+  @ApiParam({ name: 'organizationId', type: String, example: '9f3175354c863c635b87ad30' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 404, description: 'No such organization, or not a super admin (hidden as not found)' })
+  @ApiResponse({ status: 409, description: 'This user is already the owner' })
+  @ApiResponse({ status: 422, description: 'The email belongs to a driver or a deactivated employee' })
+  @Put(':organizationId/owner')
+  changeOwner(
+    @Param('organizationId', ParseObjectIdPipe) organizationId: Types.ObjectId,
+    @CurrentUser('id') adminId: string,
+    @Body({ schema: changeOwnerSchema }) dto: ChangeOwnerDto,
+  ) {
+    return this.organizationsService.changeOwner(organizationId, adminId, dto);
   }
 
   @ApiBearerAuth()

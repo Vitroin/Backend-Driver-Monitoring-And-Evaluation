@@ -137,6 +137,11 @@ export class UsersService {
     return this.usersRepository.updateById(id.toString(), { $set: { permissions } });
   }
 
+  /** Changes a user's role. Stored permissions are cleared, because they belonged to the old role. */
+  setRole(id: Types.ObjectId, role: UserRole) {
+    return this.usersRepository.updateById(id.toString(), { $set: { role, permissions: [] } });
+  }
+
   findDriverInOrganization(driverId: string, organizationId: string) {
     return this.usersRepository.findOne({ _id: driverId, organization: organizationId, role: UserRole.DRIVER });
   }

@@ -8,10 +8,11 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import { mongo, Types } from 'mongoose';
-import { CreateOrganizationDto, InviteEmployeeDto, UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
+import { ChangeOwnerDto, CreateOrganizationDto, InviteEmployeeDto, UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
 import { OrganizationsFactory } from './organizations.factory';
 import { OrganizationsRepository } from './organizations.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
@@ -121,16 +122,17 @@ export class OrganizationsService {
 
   /** Creates invites an employee into the organization */
   async inviteEmployee(organizationId: string, inviter: UserDocument, dto: InviteEmployeeDto) {
+    const isSuperAdmin = inviter.role === UserRole.SUPER_ADMIN;
     const organization = await this.organizationsRepository.findOne({
       _id: new Types.ObjectId(organizationId),
       // a super admin can invite into any organization; an owner only into their own
-      ...(inviter.role !== UserRole.SUPER_ADMIN && { organizationOwner: inviter._id }),
+      ...(!isSuperAdmin && { organizationOwner: inviter._id }),
     });
     if (!organization) throw new NotFoundException('Organization not found');
     const permissions = normalizePermissions(dto.permissions, organization.organizationType);
     const held = new Set(effectivePermissions(inviter));
-    // Nobody grants a permission they don't hold
-    if (!permissions.every((p) => held.has(p))) throw new ForbiddenException('Beyond your own permissions');
+    // Nobody grants a permission they don't hold, except the super admin, who holds none but manages every organization
+    if (!isSuperAdmin && !permissions.every((p) => held.has(p))) throw new ForbiddenException('Beyond your own permissions');
 
     await this.authService.inviteUser({
       ...dto,
@@ -192,17 +194,43 @@ export class OrganizationsService {
     return { message: 'Invitation sent' };
   }
 
-  //Will be used by Super_Admin to assign an owner to an organization. This is useful when the organization is created without an owner and the SuperAdmin wants to assign one later.
-  async assignOrganizationOwner(organizationId: string, ownerId: string) {
-    const organization = await this.getById(organizationId);
-    const owner = await this.usersService.findById(ownerId);
-    if (!owner) throw new NotFoundException('Owner not found');
-    organization.organizationOwner = owner._id;
-    await organization.save();
-    return {
-      success: true,
-      message: 'Organization owner assigned successfully',
-    };
+  /**
+   * Gives the organization a new owner: one of its employees, or someone new who is invited by email. The old owner
+   * loses the role and is deactivated. All or nothing.
+   */
+  async changeOwner(organizationId: Types.ObjectId, adminId: string, { fullName, email }: ChangeOwnerDto) {
+    const organization = await this.getById(organizationId.toString());
+    const { organizationType, organizationOwner: oldOwnerId } = organization;
+    const member = await this.usersService.findByEmailInOrganization(email, organization.id);
+
+    if (member && oldOwnerId?.equals(member._id)) {
+      if (member.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+        throw new ConflictException('This user is already the owner');
+      }
+      await this.authService.resendInvitation(member);
+      return { message: 'Invitation sent' };
+    }
+    if (member && (member.role !== EMPLOYEE_ROLES[organizationType] || member.status === UserStatus.INACTIVE)) {
+      throw new UnprocessableEntityException('The new owner must be an active employee, or someone new');
+    }
+
+    await this.transactions.run(async () => {
+      if (oldOwnerId) {
+        // Without the role change, reactivating them later would give the organization two owners
+        await this.usersService.setRole(oldOwnerId, EMPLOYEE_ROLES[organizationType]);
+        await this.authService.deactivateUser(oldOwnerId.toString(), adminId);
+      }
+
+      const role = OWNER_ROLES[organizationType];
+      if (member) await this.usersService.setRole(member._id, role);
+      else await this.authService.inviteUser({ fullName, email, role, organization: organization.id });
+
+      // inviteUser only returns a message, so someone new is found by email
+      const owner = member ?? (await this.usersService.findByEmailInOrganization(email, organization.id));
+      if (!owner) throw new InternalServerErrorException('Organization owner was not created');
+      await this.organizationsRepository.updateById(organization.id, { $set: { organizationOwner: owner._id } });
+    });
+    return { message: 'Owner changed' };
   }
 
   /** The organization, or a 404. Also used by other modules. */

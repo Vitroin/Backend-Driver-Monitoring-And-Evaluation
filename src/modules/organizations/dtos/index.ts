@@ -1,3 +1,4 @@
+export * from './change-owner.dto';
 export * from './create-organization.dto';
 export * from './invite-employee.dto';
 export * from './update-settings.dto';

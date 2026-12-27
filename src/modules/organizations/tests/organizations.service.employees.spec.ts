@@ -6,9 +6,9 @@ import { OrganizationTypes } from '../organizations.enum';
 import { OrganizationsService } from '../organizations.service';
 
 describe('OrganizationsService: employees and invitations', () => {
-  const organizationsRepository = { findById: vi.fn() };
+  const organizationsRepository = { findById: vi.fn(), findOne: vi.fn() };
   const usersService = { findOne: vi.fn(), findDriverInOrganization: vi.fn(), setPermissions: vi.fn() };
-  const authService = { resendInvitation: vi.fn() };
+  const authService = { resendInvitation: vi.fn(), inviteUser: vi.fn() };
   const service = new OrganizationsService(
     organizationsRepository as never, {} as never, usersService as never, {} as never, authService as never,
   );
@@ -21,6 +21,37 @@ describe('OrganizationsService: employees and invitations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     organizationsRepository.findById.mockResolvedValue(org);
+  });
+
+  describe('inviteEmployee', () => {
+    const dto = { fullName: 'Omar Hassan', email: 'omar@example.com', permissions: [Permission.TRIPS_MANAGE, Permission.CLAIMS_MANAGE] };
+    const superAdmin = { _id: new Types.ObjectId(), role: UserRole.SUPER_ADMIN, permissions: [] };
+
+    beforeEach(() => organizationsRepository.findOne.mockResolvedValue(org));
+
+    it('lets a super admin grant the permissions the organization type offers, in any organization', async () => {
+      await service.inviteEmployee(orgId.toString(), superAdmin as never, dto);
+      expect(organizationsRepository.findOne).toHaveBeenCalledWith({ _id: orgId });
+      // CLAIMS_MANAGE is for insurance companies only
+      expect(authService.inviteUser).toHaveBeenCalledWith({
+        ...dto,
+        permissions: [Permission.TRIPS_MANAGE, Permission.TRIPS_VIEW],
+        role: UserRole.DRIVER_INSTRUCTOR,
+        organization: orgId.toString(),
+      });
+    });
+
+    it('lets an owner invite only into their own organization', async () => {
+      await service.inviteEmployee(orgId.toString(), owner as never, dto);
+      expect(organizationsRepository.findOne).toHaveBeenCalledWith({ _id: orgId, organizationOwner: owner._id });
+      expect(authService.inviteUser).toHaveBeenCalledOnce();
+    });
+
+    it('refuses anyone else a permission they do not hold', async () => {
+      const inviter = { _id: new Types.ObjectId(), role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.TRIPS_VIEW] };
+      await expect(service.inviteEmployee(orgId.toString(), inviter as never, dto)).rejects.toThrow(ForbiddenException);
+      expect(authService.inviteUser).not.toHaveBeenCalled();
+    });
   });
 
   describe('updateEmployeePermissions', () => {

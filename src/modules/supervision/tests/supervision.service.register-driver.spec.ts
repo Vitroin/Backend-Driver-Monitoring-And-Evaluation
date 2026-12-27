@@ -13,11 +13,11 @@ describe('SupervisionService.registerDriver', () => {
 
   const supervisions = { replaceInstructor: vi.fn(), assignManagers: vi.fn() };
   const users = { findInOrganization: vi.fn() };
-  const organizations = { findById: vi.fn(), inviteDriver: vi.fn() };
+  const organizations = { getById: vi.fn(), inviteDriver: vi.fn() };
   const service = new SupervisionService(supervisions as never, users as never, organizations as never, {} as never);
 
   const register = (organizationType: OrganizationTypes, extra: object = {}) => {
-    organizations.findById.mockResolvedValue({ _id: organizationId, organizationType });
+    organizations.getById.mockResolvedValue({ _id: organizationId, organizationType });
     return service.registerDriver(
       organizationId,
       registerDriverSchema.parse({ name: 'Youssef Nabil', email: 'y@example.com', ...extra }),

@@ -1,5 +1,6 @@
 import type { DataResponseDto } from '@common';
 import { VehicleStatus } from '@common/enums';
+import { requireOrganization } from '@modules/organizations/require-organization';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { mongo, Types } from 'mongoose';
 import type { CreateVehicleDto, UpdateVehicleDto, VehiclesQueryDto } from './dtos';
@@ -15,20 +16,20 @@ export class VehiclesService {
   constructor(private readonly vehiclesRepository: VehiclesRepository) {}
 
   async list(organizationId: OrganizationId, { status }: VehiclesQueryDto): Promise<DataResponseDto<VehicleResponseDto[]>> {
-    const organization = this.requireOrganization(organizationId);
+    const organization = requireOrganization(organizationId);
     const vehicles = await this.vehiclesRepository.findInOrganization(organization, status);
     return { message: 'Vehicles', data: vehicles.map((vehicle) => this.toResponse(vehicle)) };
   }
 
   async get(organizationId: OrganizationId, vehicleId: Types.ObjectId): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = this.requireOrganization(organizationId);
+    const organization = requireOrganization(organizationId);
     const vehicle = await this.vehiclesRepository.findOne({ _id: vehicleId, organization });
     if (!vehicle) throw new NotFoundException('Vehicle not found');
     return { message: 'Vehicle', data: this.toResponse(vehicle) };
   }
 
   async create(organizationId: OrganizationId, dto: CreateVehicleDto): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = this.requireOrganization(organizationId);
+    const organization = requireOrganization(organizationId);
     const vehicle = await this.rejectDuplicates(() => this.vehiclesRepository.create({ ...dto, organization }));
     return { message: 'Vehicle added', data: this.toResponse(vehicle) };
   }
@@ -38,7 +39,7 @@ export class VehiclesService {
     vehicleId: Types.ObjectId,
     dto: UpdateVehicleDto,
   ): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = this.requireOrganization(organizationId);
+    const organization = requireOrganization(organizationId);
     // The organization is part of the filter, so another organization's vehicle is a 404 like a missing one
     const vehicle = await this.rejectDuplicates(() =>
       this.vehiclesRepository.updateOne({ _id: vehicleId, organization }, { $set: dto }),
@@ -55,11 +56,6 @@ export class VehiclesService {
       throw new UnprocessableEntityException(`This vehicle can't be used: its status is ${vehicle.status}`);
     }
     return vehicle;
-  }
-
-  private requireOrganization(organizationId: OrganizationId): Types.ObjectId {
-    if (!organizationId) throw new NotFoundException('Organization not found');
-    return organizationId;
   }
 
   /** Turns a unique-index error into a 409 that says which field is taken. */

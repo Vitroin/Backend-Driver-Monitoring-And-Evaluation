@@ -1,7 +1,8 @@
 import { BaseResponseSchema, CurrentUser } from '@common';
 import { Permission } from '@common/enums';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
-import { Controller, Get, NotFoundException, UseGuards } from '@nestjs/common';
+import { requireOrganization } from '@modules/organizations/require-organization';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { SupervisionService } from '../supervision.service';
@@ -19,7 +20,6 @@ export class OrganizationInstructorsController {
   @ApiResponse({ status: 403, description: 'Needs DRIVERS_MANAGE; only driving schools have instructors' })
   @Get()
   list(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {
-    if (!organizationId) throw new NotFoundException('Organization not found');
-    return this.supervisionService.listInstructors(organizationId);
+    return this.supervisionService.listInstructors(requireOrganization(organizationId));
   }
 }

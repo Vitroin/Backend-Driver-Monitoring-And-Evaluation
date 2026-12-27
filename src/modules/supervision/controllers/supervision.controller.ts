@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { AllowedRoles, BaseResponseSchema, CurrentUser } from '@common';
 import type { MessageResponseDto } from '@common';
 import { OWNER_ROLES } from '@modules/organizations/organizations.enum';
+import { requireOrganization } from '@modules/organizations/require-organization';
 import { SupervisionService } from '../supervision.service';
 import {
   type AssignSupervisionDto,
@@ -16,12 +17,6 @@ import {
 
 // Every organization type's owner role (school administrator, fleet manager, insurance manager)
 const OWNERS = Object.values(OWNER_ROLES);
-
-/** The caller's organization. The super admin has none (RolesGuard still lets them through), so 404, not a crash. */
-function requireOrganization(organizationId: Types.ObjectId | undefined | null): string {
-  if (!organizationId) throw new NotFoundException('Organization not found');
-  return organizationId.toString();
-}
 
 @Controller('supervisions')
 export class SupervisionController {
@@ -39,7 +34,7 @@ export class SupervisionController {
     @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
     @Body({ schema: assignSupervisionSchema }) { supervisorId, driverId }: AssignSupervisionDto,
   ): Promise<MessageResponseDto> {
-    return this.supervisionService.assign(requireOrganization(organizationId), supervisorId, driverId);
+    return this.supervisionService.assign(requireOrganization(organizationId).toString(), supervisorId, driverId);
   }
 
   @ApiBearerAuth()
@@ -59,6 +54,6 @@ export class SupervisionController {
     @Param({ schema: unassignSupervisionParamSchema }) { driverId }: UnassignSupervisionParam,
     @Query({ schema: unassignSupervisionQuerySchema }) { supervisorId }: UnassignSupervisionQuery,
   ): Promise<MessageResponseDto> {
-    return this.supervisionService.unassign(requireOrganization(organizationId), driverId, supervisorId);
+    return this.supervisionService.unassign(requireOrganization(organizationId).toString(), driverId, supervisorId);
   }
 }

@@ -1,8 +1,61 @@
+import { IncidentType, TripStatus } from '@common/enums';
+import type { ReportLanguage } from './driver-report-data';
+
+// Typed by the enums, so a new incident type or trip status doesn't compile until it has a label in both languages
+type EnumLabels = { incidentTypes: Record<IncidentType, string>; tripStatuses: Record<TripStatus, string> };
+
+const enumLabels: Record<ReportLanguage, EnumLabels> = {
+  en: {
+    incidentTypes: {
+      [IncidentType.HARSH_BRAKING]: 'harsh braking',
+      [IncidentType.HARSH_ACCELERATION]: 'harsh acceleration',
+      [IncidentType.SPEEDING]: 'speeding',
+      [IncidentType.POOR_LATERAL_CONTROL]: 'poor lateral control',
+      [IncidentType.UNSAFE_FOLLOWING_DISTANCE]: 'unsafe following distance',
+      [IncidentType.DISTRACTION]: 'distraction',
+      [IncidentType.PHONE_USAGE]: 'phone usage',
+      [IncidentType.DROWSINESS]: 'drowsiness',
+      [IncidentType.EYE_CLOSURE]: 'eye closure',
+    },
+    tripStatuses: {
+      [TripStatus.COMPLETED]: 'completed',
+      [TripStatus.RECORDING]: 'recording',
+      [TripStatus.UPLOADING]: 'uploading',
+      [TripStatus.PROCESSING]: 'processing',
+      [TripStatus.PLANNED]: 'planned',
+      [TripStatus.FAILED]: 'failed',
+    },
+  },
+  ar: {
+    incidentTypes: {
+      [IncidentType.HARSH_BRAKING]: 'فرملة مفاجئة',
+      [IncidentType.HARSH_ACCELERATION]: 'تسارع مفاجئ',
+      [IncidentType.SPEEDING]: 'تجاوز السرعة',
+      [IncidentType.POOR_LATERAL_CONTROL]: 'ضعف التحكم في المسار',
+      [IncidentType.UNSAFE_FOLLOWING_DISTANCE]: 'مسافة تتبع غير آمنة',
+      [IncidentType.DISTRACTION]: 'تشتت الانتباه',
+      [IncidentType.PHONE_USAGE]: 'استخدام الهاتف',
+      [IncidentType.DROWSINESS]: 'نعاس',
+      [IncidentType.EYE_CLOSURE]: 'إغماض العينين',
+    },
+    tripStatuses: {
+      [TripStatus.COMPLETED]: 'مكتملة',
+      [TripStatus.RECORDING]: 'قيد التسجيل',
+      [TripStatus.UPLOADING]: 'قيد الرفع',
+      [TripStatus.PROCESSING]: 'قيد المعالجة',
+      [TripStatus.PLANNED]: 'مخططة',
+      [TripStatus.FAILED]: 'فشلت',
+    },
+  },
+};
+
 // The driver report PDF's labels in each ReportLanguage
 export const reportTranslations = {
   en: {
+    ...enumLabels.en,
     title: 'Driver Performance Report',
     period: 'Reporting Period',
+    allTime: 'All time',
     generated: 'Generated On',
     driverInfo: 'Driver Information',
     name: 'Driver Name',
@@ -26,8 +79,10 @@ export const reportTranslations = {
     minutes: 'min',
   },
   ar: {
+    ...enumLabels.ar,
     title: 'تقرير أداء السائق',
     period: 'الفترة الزمنية',
+    allTime: 'كل الرحلات',
     generated: 'تاريخ الإصدار',
     driverInfo: 'معلومات السائق',
     name: 'اسم السائق',

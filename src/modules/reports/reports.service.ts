@@ -1,4 +1,4 @@
-import { TripStatus } from '@common/enums';
+import { ReviewStatus, TripStatus } from '@common/enums';
 import { FastApiService } from '@modules/fast-api/fast-api.service';
 import { IncidentsService } from '@modules/incidents/incidents.service';
 import { TripsService } from '@modules/trips/trips.service';
@@ -28,6 +28,12 @@ export class ReportsService {
   async renderPdf(report: DriverReportData, language: ReportLanguage): Promise<Buffer> {
     const t = reportTranslations[language];
     const isArabic = language === 'ar';
+    // Western digits in Arabic too, like the rest of the report: pdfmake-rtl prints ٢٧/١٢ backwards
+    const tripDate = new Intl.DateTimeFormat(isArabic ? 'ar-EG-u-nu-latn' : 'en-GB', {
+      day: 'numeric',
+      month: isArabic ? 'long' : 'short',
+      year: 'numeric',
+    });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -54,7 +60,7 @@ export class ReportsService {
           alignment: isArabic ? 'right' : 'left',
         },
         {
-          text: `${t.period}: ${report.reportPeriod}`,
+          text: `${t.period}: ${t.allTime}`,
           style: 'subtitle',
           alignment: isArabic ? 'right' : 'left',
         },
@@ -66,7 +72,7 @@ export class ReportsService {
             body: [
               [t.name, report.driverName],
               [t.id, report.driverId],
-              [t.generated, new Date().toLocaleDateString(isArabic ? 'ar-EG' : 'en-GB')],
+              [t.generated, new Date().toLocaleDateString('en-GB')],
             ],
           },
           layout: 'lightHorizontalLines',
@@ -94,7 +100,7 @@ export class ReportsService {
             body: [
               [t.type, t.count, t.pointsLost],
               ...report.incidents.map((incident) => [
-                incident.type,
+                t.incidentTypes[incident.type],
                 String(incident.count),
                 String(incident.pointsLost),
               ]),
@@ -111,10 +117,10 @@ export class ReportsService {
             body: [
               [t.date, t.duration, t.score, t.status, t.incidents],
               ...report.trips.map((trip) => [
-                trip.date,
+                tripDate.format(trip.startedAt),
                 `${trip.durationMinutes} ${t.minutes}`,
                 String(trip.score),
-                trip.status,
+                t.tripStatuses[trip.status],
                 String(trip.incidentCount),
               ]),
             ],
@@ -217,23 +223,18 @@ export class ReportsService {
     return {
       driverId,
       driverName: driver.fullName,
-      reportPeriod: 'All time',
       averageScore: Math.round(longTerm?.averageScore ?? 0),
       totalTrips: totals.trips,
       totalIncidents,
       totalDrivingMinutes: Math.round(totals.durationSeconds / 60),
-      // "harsh_braking" -> "harsh braking"
-      incidents: incidents.map(({ type, count, pointsLost }) => ({
-        type: type.replaceAll('_', ' '),
-        count,
-        pointsLost,
-      })),
+      incidents,
       trips: recentTrips.map((trip) => ({
-        date: trip.startedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        startedAt: trip.startedAt,
         durationMinutes: Math.round((trip.durationSeconds ?? 0) / 60),
         score: Math.round(trip.score ?? 0),
         status: trip.status,
-        incidentCount: trip.incidents.length,
+        // False detections don't count, like in the totals
+        incidentCount: trip.incidents.filter(({ review }) => review?.status !== ReviewStatus.FALSE_POSITIVE).length,
       })),
       recommendations,
     };

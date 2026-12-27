@@ -1,12 +1,13 @@
 import { BaseResponseSchema, CurrentUser } from '@common';
 import { Permission } from '@common/enums';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { minutes, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
+import { requireOrganization } from '@modules/organizations/require-organization';
 import { registerDriverSchema, type RegisterDriverDto, updateDriverSchema, type UpdateDriverDto } from '../dtos';
 import { SupervisionService } from '../supervision.service';
 
@@ -31,8 +32,7 @@ export class OrganizationDriversController {
   @ApiResponse({ status: 403, description: 'Needs DRIVERS_MANAGE; insurance companies have no driver registry' })
   @Get()
   list(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {
-    if (!organizationId) throw new NotFoundException('Organization not found');
-    return this.supervisionService.listDrivers(organizationId);
+    return this.supervisionService.listDrivers(requireOrganization(organizationId));
   }
 
   @ApiOperation({
@@ -61,8 +61,7 @@ export class OrganizationDriversController {
     @Param('driverId', ParseObjectIdPipe) driverId: Types.ObjectId,
     @Body({ schema: updateDriverSchema }) dto: UpdateDriverDto,
   ) {
-    if (!organizationId) throw new NotFoundException('Organization not found');
-    return this.supervisionService.updateDriver(organizationId, driverId, dto);
+    return this.supervisionService.updateDriver(requireOrganization(organizationId), driverId, dto);
   }
 
   @ApiOperation({ summary: 'Email a new account setup link to a driver who has not activated yet' })

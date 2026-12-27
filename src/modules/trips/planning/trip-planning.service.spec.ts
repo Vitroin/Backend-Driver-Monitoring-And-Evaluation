@@ -34,7 +34,7 @@ describe('TripPlanningService', () => {
   const access = { canSeeDriver: vi.fn() };
   const users = { findDriverInOrganization: vi.fn() };
   const vehicles = { requireActive: vi.fn() };
-  const organizations = { findById: vi.fn() };
+  const organizations = { getById: vi.fn() };
   const service = new TripPlanningService(
     planning as never,
     counter as never,
@@ -57,7 +57,7 @@ describe('TripPlanningService', () => {
     access.canSeeDriver.mockResolvedValue(true);
     users.findDriverInOrganization.mockResolvedValue({ _id: driverId, status: UserStatus.ACTIVE });
     vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', speedLimitKmh: null });
-    organizations.findById.mockResolvedValue({ settings: { speedLimitKmh: 55 } });
+    organizations.getById.mockResolvedValue({ settings: { speedLimitKmh: 55 } });
   });
 
   it('plans a trip with the vehicle label and the organization speed limit', async () => {
@@ -79,7 +79,7 @@ describe('TripPlanningService', () => {
     vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', speedLimitKmh: 90 });
     await service.plan(viewer, dto);
     expect(planning.create).toHaveBeenCalledWith(expect.objectContaining({ speedLimitKmh: 90 }));
-    expect(organizations.findById).not.toHaveBeenCalled();
+    expect(organizations.getById).not.toHaveBeenCalled();
   });
 
   it.each([

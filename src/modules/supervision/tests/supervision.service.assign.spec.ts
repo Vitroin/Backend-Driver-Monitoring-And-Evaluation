@@ -9,11 +9,11 @@ describe('SupervisionService.assign', () => {
   const supervisorId = new Types.ObjectId();
   const repository = { replaceInstructor: vi.fn(), create: vi.fn() };
   const users = { findDriverInOrganization: vi.fn(), findOne: vi.fn() };
-  const organizations = { findById: vi.fn() };
+  const organizations = { getById: vi.fn() };
   const service = new SupervisionService(repository as never, users as never, organizations as never, {} as never);
 
   const assign = (organizationType: OrganizationTypes, status: UserStatus) => {
-    organizations.findById.mockResolvedValue({ _id: organizationId, organizationType });
+    organizations.getById.mockResolvedValue({ _id: organizationId, organizationType });
     users.findDriverInOrganization.mockResolvedValue(driver);
     users.findOne.mockResolvedValue({ _id: supervisorId, status });
     return service.assign(organizationId.toString(), supervisorId.toString(), driver._id.toString());

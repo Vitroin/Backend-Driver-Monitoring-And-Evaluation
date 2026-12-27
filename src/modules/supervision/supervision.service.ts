@@ -25,8 +25,7 @@ export class SupervisionService {
   ) {}
 
   async assign(organizationId: string, supervisorId: string, driverId: string): Promise<MessageResponseDto> {
-    const organization = await this.organizationsService.findById(organizationId);
-    if (!organization) throw new NotFoundException('Organization not found');
+    const organization = await this.organizationsService.getById(organizationId);
 
     const driver = await this.usersService.findDriverInOrganization(driverId, organizationId);
     if (!driver) throw new NotFoundException('Driver not found in this organization');
@@ -66,8 +65,7 @@ export class SupervisionService {
    * their instructor, a fleet their managers.
    */
   async registerDriver(organizationId: Types.ObjectId, dto: RegisterDriverDto) {
-    const organization = await this.organizationsService.findById(organizationId.toString());
-    if (!organization) throw new NotFoundException('Organization not found');
+    const organization = await this.organizationsService.getById(organizationId.toString());
 
     const { _id, organizationType } = organization;
     if (organizationType === OrganizationTypes.INSURANCE_COMPANY) {
@@ -124,8 +122,7 @@ export class SupervisionService {
    * trainee's one instructor; a fleet the managers each driver is assigned to.
    */
   async listDrivers(organizationId: Types.ObjectId) {
-    const organization = await this.organizationsService.findById(organizationId.toString());
-    if (!organization) throw new NotFoundException('Organization not found');
+    const organization = await this.organizationsService.getById(organizationId.toString());
     if (organization.organizationType === OrganizationTypes.INSURANCE_COMPANY) {
       throw new ForbiddenException('Insurance companies have no driver registry');
     }
@@ -192,8 +189,7 @@ export class SupervisionService {
   
   /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
   async listInstructors(organizationId: Types.ObjectId) {
-    const organization = await this.organizationsService.findById(organizationId.toString());
-    if (!organization) throw new NotFoundException('Organization not found');
+    const organization = await this.organizationsService.getById(organizationId.toString());
     if (organization.organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
       throw new ForbiddenException('Only driving schools have instructors');
     }

@@ -2,6 +2,7 @@ import type { DataResponseDto, MessageResponseDto } from '@common';
 import { TripStatus, UserStatus } from '@common/enums';
 import { AccessService, type Viewer } from '@modules/access';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
+import { requireOrganization } from '@modules/organizations/require-organization';
 import { UsersService } from '@modules/users/users.service';
 import { VehiclesService } from '@modules/vehicles/vehicles.service';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
@@ -30,9 +31,7 @@ export class TripPlanningService {
   ) {}
 
   async plan(viewer: Viewer, dto: PlanTripDto): Promise<DataResponseDto<PlannedTripDto>> {
-    const { organization } = viewer;
-    if (!organization) throw new NotFoundException('Organization not found');
-
+    const organization = requireOrganization(viewer.organization);
     const fields = await this.checkedFields(viewer, organization, dto);
     const code = await this.tripCounterRepository.nextCode();
     const { _id: tripId } = await this.planningRepository.create({ ...fields, code, organization });
@@ -106,9 +105,8 @@ export class TripPlanningService {
   }
 
   private async organizationSpeedLimit(organizationId: Types.ObjectId): Promise<number> {
-    const organization = await this.organizationsService.findById(organizationId.toString());
-    if (!organization) throw new NotFoundException('Organization not found');
-    return organization.settings.speedLimitKmh;
+    const { settings } = await this.organizationsService.getById(organizationId.toString());
+    return settings.speedLimitKmh;
   }
 
   private async toResponse(tripId: Types.ObjectId): Promise<PlannedTripDto> {

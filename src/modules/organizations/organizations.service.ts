@@ -18,6 +18,7 @@ import { OrganizationsRepository } from './organization.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
 import { effectivePermissions, normalizePermissions } from '@modules/access';
 import { UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
+import { requireOrganization } from './require-organization';
 
 @Injectable()
 export class OrganizationsService {
@@ -31,6 +32,13 @@ export class OrganizationsService {
 
   findById(id: string) {
     return this.organizationsRepository.findById(id);
+  }
+
+  /** The organization, or a 404. */
+  async getById(id: string) {
+    const organization = await this.organizationsRepository.findById(id);
+    if (!organization) throw new NotFoundException('Organization not found');
+    return organization;
   }
 
   // Every organization except the given one, by name (the privacy page's "share with" dropdown)
@@ -125,8 +133,7 @@ export class OrganizationsService {
 
   //Will be used by Super_Admin to assign an owner to an organization. This is useful when the organization is created without an owner and the SuperAdmin wants to assign one later.
   async assignOrganizationOwner(organizationId: string, ownerId: string) {
-    const organization = await this.organizationsRepository.findById(organizationId);
-    if (!organization) throw new NotFoundException('Organization not found');
+    const organization = await this.getById(organizationId);
     const owner = await this.usersService.findById(ownerId);
     if (!owner) throw new NotFoundException('Owner not found');
     organization.organizationOwner = owner._id;
@@ -152,8 +159,8 @@ export class OrganizationsService {
 
   /** Emails a new activation link to a driver of this organization who hasn't activated yet. */
   async resendDriverInvitation(organizationId: Types.ObjectId | undefined, driverId: Types.ObjectId) {
-    if (!organizationId) throw new NotFoundException('Organization not found');
-    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organizationId.toString());
+    const organization = requireOrganization(organizationId);
+    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organization.toString());
     if (!driver) throw new NotFoundException('Driver not found in this organization');
     if (driver.status !== UserStatus.WAITING_FOR_ACTIVATION) {
       throw new ConflictException('This driver has already activated their account');
@@ -164,9 +171,7 @@ export class OrganizationsService {
 
   // id is the logged-in user's organization; the super admin has none, so it can be missing
   async getProfile(id: Types.ObjectId | undefined) {
-    if (!id) throw new NotFoundException('Organization not found');
-    const org = await this.organizationsRepository.findById(id.toString());
-    if (!org) throw new NotFoundException('Organization not found');
+    const org = await this.getById(requireOrganization(id).toString());
     return {
       message: 'Organization',
       data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
@@ -175,9 +180,7 @@ export class OrganizationsService {
 
   /** The organization's employees (instructors / analysts), by name. id is the logged-in user's organization. */
   async listEmployees(id: Types.ObjectId | undefined) {
-    if (!id) throw new NotFoundException('Organization not found');
-    const org = await this.organizationsRepository.findById(id.toString());
-    if (!org) throw new NotFoundException('Organization not found');
+    const org = await this.getById(requireOrganization(id).toString());
 
     const employees = await this.usersService.findEmployees(org._id, EMPLOYEE_ROLES[org.organizationType]);
     return {
@@ -232,9 +235,7 @@ export class OrganizationsService {
 
   /** The editor's organization and one of its employees, or a 404: never the owner, a driver, or someone elsewhere. */
   private async findOwnEmployee(editor: UserDocument, employeeId: Types.ObjectId) {
-    if (!editor.organization) throw new NotFoundException('Organization not found');
-    const org = await this.organizationsRepository.findById(editor.organization.toString());
-    if (!org) throw new NotFoundException('Organization not found');
+    const org = await this.getById(requireOrganization(editor.organization).toString());
     const employee = await this.usersService.findOne(
       employeeId.toString(),
       org._id.toString(),

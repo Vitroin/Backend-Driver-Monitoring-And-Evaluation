@@ -32,6 +32,7 @@ export class SupervisionController {
   @ApiResponse({ status: 201, standardSchema: BaseResponseSchema() })
   @ApiResponse({ status: 404, description: 'Driver or supervisor not found in this organization' })
   @ApiResponse({ status: 409, description: 'Driver is already assigned to this supervisor' })
+  @ApiResponse({ status: 422, description: 'The supervisor is deactivated' })
   @AllowedRoles(OWNERS)
   @Post()
   assign(

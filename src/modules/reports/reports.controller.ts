@@ -28,8 +28,8 @@ export class ReportsController {
     @CurrentUser() driver: UserDocument,
     @Query({ schema: reportLanguageQuerySchema }) { language }: ReportQueryDto,
   ): Promise<StreamableFile> {
-    const report = await this.reportsService.generateReportData(driver);
-    const pdf = await this.reportsService.generate(report, language);
+    const report = await this.reportsService.buildReportData(driver);
+    const pdf = await this.reportsService.renderPdf(report, language);
     return new StreamableFile(pdf, {
       type: 'application/pdf',
       disposition: `inline; filename="driver-report-${language}.pdf"`,
@@ -52,8 +52,8 @@ export class ReportsController {
     @Param({ schema: driverParamSchema }) { driverId }: DriverParam,
     @Query({ schema: reportLanguageQuerySchema }) { language }: ReportQueryDto,
   ): Promise<StreamableFile> {
-    const report = await this.reportsService.generateReportDataFor(viewer, driverId);
-    const pdf = await this.reportsService.generate(report, language);
+    const report = await this.reportsService.getVisibleDriverReport(viewer, driverId);
+    const pdf = await this.reportsService.renderPdf(report, language);
     return new StreamableFile(pdf, {
       type: 'application/pdf',
       disposition: `inline; filename="driver-report-${language}.pdf"`,

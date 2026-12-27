@@ -24,7 +24,8 @@ export class ReportsService {
 
   private readonly logger = new Logger(ReportsService.name);
 
-  async generate(report: DriverReportData, language: ReportLanguage): Promise<Buffer> {
+  /** Turns the report data into a PDF file, in English or Arabic. */
+  async renderPdf(report: DriverReportData, language: ReportLanguage): Promise<Buffer> {
     const t = reportTranslations[language];
     const isArabic = language === 'ar';
 
@@ -183,16 +184,16 @@ export class ReportsService {
     }
   }
 
-  // The data generate() needs for one driver: totals over all their completed trips, plus their latest trips
   /** Report data for "me" or a driver in the viewer's scope (same rule as the driver dashboards). 404 otherwise. */
-  async generateReportDataFor(viewer: UserDocument, driverId: string): Promise<DriverReportData> {
+  async getVisibleDriverReport(viewer: UserDocument, driverId: string): Promise<DriverReportData> {
     const id = await this.tripsService.resolveDashboardDriver(viewer, driverId);
-    const driver = id === viewer.id ? viewer : await this.usersService.findById(id);
+    const driver = await this.usersService.findById(id);
     if (!driver) throw new NotFoundException('Driver not found');
-    return this.generateReportData(driver);
+    return this.buildReportData(driver);
   }
 
-  async generateReportData(driver: UserDocument): Promise<DriverReportData> {
+  /** The data renderPdf() needs for one driver: totals over all their completed trips, plus their latest trips. */
+  async buildReportData(driver: UserDocument): Promise<DriverReportData> {
     const driverId = driver.id;
     const [
       [longTerm],

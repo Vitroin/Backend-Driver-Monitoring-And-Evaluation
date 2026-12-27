@@ -11,7 +11,7 @@ import {
 import { mongo, Types } from 'mongoose';
 import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
-import { UserRole } from '@common/enums';
+import { UserRole, UserStatus } from '@common/enums';
 import type { RegisterDriverDto, UpdateDriverDto } from './dtos';
 import { AccessService, type Viewer } from '@modules/access';
 
@@ -38,6 +38,7 @@ export class SupervisionService {
       EMPLOYEE_ROLES[organization.organizationType],
     );
     if (!supervisor) throw new NotFoundException('Supervisor not found in this organization');
+    if (supervisor.status === UserStatus.INACTIVE) throw new UnprocessableEntityException('This supervisor is deactivated');
 
     if (organization.organizationType === OrganizationTypes.DRIVING_SCHOOL) {
       await this.supervisionsRepository.replaceInstructor(organization._id, driver._id, supervisor._id);

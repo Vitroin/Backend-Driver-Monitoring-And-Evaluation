@@ -53,7 +53,7 @@ export class OrganizationsController {
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @ApiResponse({ status: 401, description: 'Not logged in' })
   @ApiResponse({ status: 404, description: 'Not a super admin (hidden as not found)' })
-  @ApiResponse({ status: 409, description: 'Organization already exists' })
+  @ApiResponse({ status: 409, description: 'An organization of this type already has this name' })
   @Post('/createOrganization')
   async createOrganization(@Body({ schema: CreateOrganizationSchema }) dto: CreateOrganizationDto) {
     // Implement the logic to create an organization here

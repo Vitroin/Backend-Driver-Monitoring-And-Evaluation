@@ -40,15 +40,10 @@ export class Organization {
 
 export const OrganizationSchema = SchemaFactory.createForClass(Organization);
 
-// One owner can't have two organizations with the same name, ignoring case ("Cairo School" = "cairo school").
-// Organizations without an owner aren't checked
+// Two organizations of the same type can't have the same name, ignoring case ("Cairo School" = "cairo school")
 OrganizationSchema.index(
-  { name: 1, organizationOwner: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { organizationOwner: { $type: 'objectId' } },
-    collation: { locale: 'en', strength: 2 },
-  },
+  { organizationType: 1, name: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 } },
 );
 
 OrganizationSchema.virtual('organizationDrivers', {

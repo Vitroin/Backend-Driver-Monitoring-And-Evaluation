@@ -57,7 +57,7 @@ export class OrganizationsService {
       };
     } catch (error) {
       if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
-      throw new ConflictException('Organization already exists');
+      throw new ConflictException('An organization of this type already has this name');
     }
   }
 

@@ -18,18 +18,33 @@ describe('ClientsService', () => {
     createdAt: new Date('2026-12-27T00:00:00.000Z'),
   };
 
-  const clients = { create: vi.fn(), findWithAccount: vi.fn(), count: vi.fn(), updateOne: vi.fn() };
+  const clients = {
+    create: vi.fn(),
+    findWithAccount: vi.fn(),
+    findOneWithAccount: vi.fn(),
+    count: vi.fn(),
+    updateOne: vi.fn(),
+  };
   const auth = { inviteUser: vi.fn(), deactivateUser: vi.fn() };
   const organizations = { resendDriverInvitation: vi.fn() };
   const transactions = { run: (work: () => Promise<unknown>) => work() };
-  const service = new ClientsService(clients as never, auth as never, organizations as never, transactions as never);
+  const progress = { moveFinishedToReview: vi.fn(), countTrips: vi.fn() };
+  const service = new ClientsService(
+    clients as never,
+    auth as never,
+    organizations as never,
+    transactions as never,
+    progress as never,
+  );
 
   beforeEach(() => {
     vi.resetAllMocks();
     auth.inviteUser.mockResolvedValue({ _id: driverId, passwordHash: 'secret' });
     clients.create.mockResolvedValue({ _id: clientId });
     clients.findWithAccount.mockResolvedValue([row]);
+    clients.findOneWithAccount.mockResolvedValue(row);
     clients.updateOne.mockResolvedValue({ driver: driverId, acceptedAt: null });
+    progress.countTrips.mockResolvedValue(new Map([[clientId.toString(), { valid: 4, unfinished: 0, tooShort: 1, failed: 0 }]]));
   });
 
   it("creates a driver account in the insurer's organization, and the client", async () => {
@@ -46,7 +61,7 @@ describe('ClientsService', () => {
   });
 
   it("answers 404 for another insurer's client, and changes nothing", async () => {
-    clients.findWithAccount.mockResolvedValue([]);
+    clients.findOneWithAccount.mockResolvedValue(null);
     for (const action of [
       () => service.get(employee, clientId),
       () => service.update(employee, clientId, { requiredTrips: 5 }),
@@ -55,9 +70,15 @@ describe('ClientsService', () => {
     ]) {
       await expect(action()).rejects.toMatchObject({ status: 404 });
     }
-    expect(clients.findWithAccount).toHaveBeenCalledWith({ _id: clientId, organization });
+    expect(clients.findOneWithAccount).toHaveBeenCalledWith({ _id: clientId, organization });
     expect(clients.updateOne).not.toHaveBeenCalled();
     expect(auth.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it("shows each client's progress, with the status up to date", async () => {
+    const { data } = await service.list(employee, { page: 1, limit: 20 });
+    expect(progress.moveFinishedToReview).toHaveBeenCalledWith({ organization });
+    expect(data.clients[0]).toMatchObject({ requiredTrips: 10, tripCounts: { valid: 4, tooShort: 1 } });
   });
 
   it('only changes the terms while the client is invited', async () => {
@@ -81,7 +102,7 @@ describe('ClientsService', () => {
   });
 
   it('does not send a new link to a withdrawn client', async () => {
-    clients.findWithAccount.mockResolvedValue([{ ...row, status: ClientStatus.WITHDRAWN }]);
+    clients.findOneWithAccount.mockResolvedValue({ ...row, status: ClientStatus.WITHDRAWN });
     await expect(service.resendInvitation(employee, clientId)).rejects.toMatchObject({ status: 409 });
     expect(organizations.resendDriverInvitation).not.toHaveBeenCalled();
   });

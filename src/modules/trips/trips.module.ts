@@ -1,19 +1,22 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+
+import { AccessModule } from '@modules/access';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
-import { TripMapController } from './trip-map/trip-map.controller';
-import { TripMapService } from './trip-map/trip-map.service';
-import { TripRoutePoint, TripRoutePointSchema } from './trip-map/trip-route-point.model';
-import { TripRouteRepository } from './trip-map/trip-route.repository';
+import { Organization, OrganizationSchema } from '@modules/organizations/organization.model';
+import { OrganizationsModule } from '@modules/organizations/organizations.module';
+import { UsersModule } from '@modules/users/users.module';
+import { VehiclesModule } from '@modules/vehicles/vehicles.module';
+import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
+
 import { TripsController } from './trips.controller';
 import { Trip, TripSchema } from './trips.model';
 import { TripsRepository } from './trips.repository';
 import { TripsService } from './trips.service';
-import { AccessModule } from '@modules/access';
-import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
-import { EventReviewController } from './event-review.controller';
 import { DriverDashboardController } from './driver-dashboard.controller';
+import { EventReviewController } from './event-review.controller';
 import { ScopedListsController } from './scoped-lists.controller';
+
 import { EvaluationsController } from './evaluations/evaluations.controller';
 import { EvaluationsService } from './evaluations/evaluations.service';
 import { TripCounter, TripCounterSchema } from './planning/trip-counter.model';
@@ -21,12 +24,14 @@ import { TripCounterRepository } from './planning/trip-counter.repository';
 import { TripPlanningController } from './planning/trip-planning.controller';
 import { TripPlanningRepository } from './planning/trip-planning.repository';
 import { TripPlanningService } from './planning/trip-planning.service';
+import { TripRecordingRepository } from './recording/trip-recording.repository';
+import { TripRecordingService } from './recording/trip-recording.service';
 import { TripStatsRepository } from './stats/trip-stats.repository';
 import { TripStatsService } from './stats/trip-stats.service';
-import { OrganizationsModule } from '@modules/organizations/organizations.module';
-import { UsersModule } from '@modules/users/users.module';
-import { VehiclesModule } from '@modules/vehicles/vehicles.module';
-import { Organization, OrganizationSchema } from '@modules/organizations/organization.model';
+import { TripMapController } from './trip-map/trip-map.controller';
+import { TripMapService } from './trip-map/trip-map.service';
+import { TripRoutePoint, TripRoutePointSchema } from './trip-map/trip-route-point.model';
+import { TripRouteRepository } from './trip-map/trip-route.repository';
 
 @Module({
   imports: [
@@ -44,8 +49,29 @@ import { Organization, OrganizationSchema } from '@modules/organizations/organiz
     UsersModule,
     VehiclesModule,
   ],
-  controllers: [TripsController, TripMapController, EventReviewController, DriverDashboardController, ScopedListsController, EvaluationsController, TripPlanningController],
-  providers: [TripsService, TripsRepository, TripMapService, TripRouteRepository, EvaluationsService, TripPlanningService, TripPlanningRepository, TripCounterRepository, TripStatsService, TripStatsRepository],
-  exports: [TripsService, TripStatsService],
+  controllers: [
+    TripsController,
+    TripMapController,
+    EventReviewController,
+    DriverDashboardController,
+    ScopedListsController,
+    EvaluationsController,
+    TripPlanningController,
+  ],
+  providers: [
+    TripsService,
+    TripsRepository,
+    TripMapService,
+    TripRouteRepository,
+    EvaluationsService,
+    TripPlanningService,
+    TripPlanningRepository,
+    TripCounterRepository,
+    TripStatsService,
+    TripStatsRepository,
+    TripRecordingService,
+    TripRecordingRepository,
+  ],
+  exports: [TripsService, TripStatsService, TripRecordingService],
 })
 export class TripsModule {}

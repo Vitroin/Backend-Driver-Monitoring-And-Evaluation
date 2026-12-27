@@ -1,23 +1,37 @@
-import { UserRole } from '@common/enums';
+import { TripStatus, UserRole } from '@common/enums';
 import { Types } from 'mongoose';
 import { ClientStatus } from '../clients/client.model';
 import { MyInsuranceService } from '../my-insurance/my-insurance.service';
+import { TripState } from '../progress/trip-state';
 
 describe('MyInsuranceService', () => {
-  const [organization, driverId] = Array.from({ length: 2 }, () => new Types.ObjectId());
+  const [organization, driverId, clientId] = Array.from({ length: 3 }, () => new Types.ObjectId());
   const driver = { _id: driverId, role: UserRole.DRIVER, organization };
   const terms = { requiredTrips: 10, minTripKm: 5 };
-  const application = (status: ClientStatus) => ({ organization, car: 'Elantra 2022', ...terms, status, acceptedAt: null });
+  const application = (status: ClientStatus) => ({
+    _id: clientId,
+    organization,
+    car: 'Elantra 2022',
+    ...terms,
+    status,
+    acceptedAt: null,
+  });
 
   const clients = { findOne: vi.fn(), updateOne: vi.fn() };
   const organizations = { getById: vi.fn() };
-  const service = new MyInsuranceService(clients as never, organizations as never);
+  const trips = { start: vi.fn(), findOfDrivers: vi.fn() };
+  const progress = { moveFinishedToReview: vi.fn(), countTrips: vi.fn() };
+  const service = new MyInsuranceService(clients as never, organizations as never, trips as never, progress as never);
+
+  const progressIs = (valid: number, unfinished: number) =>
+    progress.countTrips.mockResolvedValue(new Map([[clientId.toString(), { valid, unfinished, tooShort: 0, failed: 0 }]]));
 
   beforeEach(() => {
     vi.resetAllMocks();
-    organizations.getById.mockResolvedValue({ name: 'Nile Insurance' });
+    organizations.getById.mockResolvedValue({ name: 'Nile Insurance', settings: { speedLimitKmh: 60 } });
     clients.findOne.mockResolvedValue(application(ClientStatus.INVITED));
     clients.updateOne.mockResolvedValue({});
+    progressIs(0, 0);
   });
 
   it("shows the insurer's name and terms", async () => {
@@ -30,7 +44,7 @@ describe('MyInsuranceService', () => {
     await service.accept(driver, terms);
     expect(clients.updateOne).toHaveBeenCalledWith(
       { driver: driverId, status: ClientStatus.INVITED, ...terms },
-      { $set: { status: ClientStatus.DRIVING, acceptedAt: expect.any(Date) } },
+      { $set: { status: ClientStatus.IN_PROGRESS, acceptedAt: expect.any(Date) } },
     );
 
     clients.updateOne.mockResolvedValue(null);
@@ -40,14 +54,36 @@ describe('MyInsuranceService', () => {
   });
 
   it.each([
-    ['refuse', ClientStatus.INVITED, ClientStatus.REFUSED],
-    ['stop', ClientStatus.DRIVING, ClientStatus.STOPPED],
+    ['refuse', [ClientStatus.INVITED], ClientStatus.REFUSED],
+    ['stop', [ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW], ClientStatus.STOPPED],
   ] as const)('%s only works while the application is %s', async (action, from, to) => {
     await service[action](driver);
-    expect(clients.updateOne).toHaveBeenCalledWith({ driver: driverId, status: from }, { $set: { status: to } });
+    expect(clients.updateOne).toHaveBeenCalledWith({ driver: driverId, status: { $in: from } }, { $set: { status: to } });
 
     clients.updateOne.mockResolvedValue(null);
     await expect(service[action](driver)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('starts a trip for the insurer', async () => {
+    clients.findOne.mockResolvedValue(application(ClientStatus.IN_PROGRESS));
+    progressIs(8, 1);
+    trips.start.mockResolvedValue({ _id: clientId, status: TripStatus.RECORDING, startedAt: new Date(), distanceKm: null });
+    const { data } = await service.startTrip(driver);
+    expect(trips.start).toHaveBeenCalledWith({
+      driver: driverId,
+      organization,
+      vehicle: 'Elantra 2022',
+      speedLimitKmh: 60,
+    });
+    expect(data.state).toBe(TripState.UNFINISHED);
+  });
+
+  it('refuses a trip before accepting, and one more than needed', async () => {
+    await expect(service.startTrip(driver)).rejects.toMatchObject({ status: 409 });
+    clients.findOne.mockResolvedValue(application(ClientStatus.IN_PROGRESS));
+    progressIs(9, 1);
+    await expect(service.startTrip(driver)).rejects.toMatchObject({ status: 409 });
+    expect(trips.start).not.toHaveBeenCalled();
   });
 
   it('is a 404 for a driver without an application', async () => {

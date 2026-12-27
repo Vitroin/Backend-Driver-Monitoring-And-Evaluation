@@ -7,6 +7,8 @@ import { requireOrganization } from '@modules/organizations/require-organization
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import { Types } from 'mongoose';
+import { ProgressService } from '../progress/progress.service';
+import type { TripCountsDto } from '../progress/trip-state';
 import { ClientStatus } from './client.model';
 import type { ClientDto, ClientsPageDto } from './client.response';
 import { ClientsRepository, type ClientRow } from './clients.repository';
@@ -20,6 +22,7 @@ export class ClientsService {
     private readonly authService: AuthService,
     private readonly organizationsService: OrganizationsService,
     private readonly transactions: TransactionService,
+    private readonly progressService: ProgressService,
   ) {}
 
   /** Creates the client's account, emails them the setup link and saves what the insurer asks for. All or nothing. */
@@ -39,14 +42,21 @@ export class ClientsService {
 
   /** One page of the company's clients, newest first. */
   async list(employee: Viewer, { status, page, limit }: ClientsQueryDto): Promise<DataResponseDto<ClientsPageDto>> {
-    const filter = { organization: requireOrganization(employee.organization), ...(status && { status }) };
+    const organization = requireOrganization(employee.organization);
+    await this.progressService.moveFinishedToReview({ organization });
+
+    const filter = { organization, ...(status && { status }) };
     const [rows, total] = await Promise.all([
       this.clientsRepository.findWithAccount(filter, page, limit),
       this.clientsRepository.count(filter),
     ]);
+    const tripCounts = await this.progressService.countTrips(rows);
     return {
       message: 'Clients',
-      data: { clients: rows.map(toResponse), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } },
+      data: {
+        clients: rows.map((client) => toResponse(client, tripCounts.get(client._id.toString())!)),
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      },
     };
   }
 
@@ -68,14 +78,13 @@ export class ClientsService {
   }
 
   /**
-   * Stops the application. A client who never accepted also loses the account, so the emailed link stops working;
-   * one who accepted keeps it, to see their own trips.
+   * Stops the application, until the insurer decides. A client who never accepted also loses the account, so the
+   * emailed link stops working; one who accepted keeps it, to see their own trips.
    */
   async withdraw(employee: Viewer, clientId: Types.ObjectId): Promise<MessageResponseDto> {
     await this.transactions.run(async () => {
-      const { driver, acceptedAt } = await this.change(employee, clientId, [ClientStatus.INVITED, ClientStatus.DRIVING], {
-        status: ClientStatus.WITHDRAWN,
-      });
+      const open = [ClientStatus.INVITED, ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW];
+      const { driver, acceptedAt } = await this.change(employee, clientId, open, { status: ClientStatus.WITHDRAWN });
       if (!acceptedAt) await this.authService.deactivateUser(driver.toString(), employee._id.toString());
     });
     return { message: 'Application withdrawn' };
@@ -95,15 +104,18 @@ export class ClientsService {
     return client;
   }
 
+  /**  Finds a client of the employee's company, moving them to under review if they finished their trips. A 404 if not found.*/
   private async findOwn(employee: Viewer, _id: Types.ObjectId): Promise<ClientDto> {
     const organization = requireOrganization(employee.organization);
-    const [client] = await this.clientsRepository.findWithAccount({ _id, organization });
+    await this.progressService.moveFinishedToReview({ _id, organization });
+    const client = await this.clientsRepository.findOneWithAccount({ _id, organization });
     if (!client) throw new NotFoundException('Client not found');
-    return toResponse(client);
+    const tripCounts = await this.progressService.countTrips([client]);
+    return toResponse(client, tripCounts.get(client._id.toString())!);
   }
 }
 
-function toResponse(client: ClientRow): ClientDto {
+function toResponse(client: ClientRow, tripCounts: TripCountsDto): ClientDto {
   const { _id, driver, car, requiredTrips, minTripKm, status, acceptedAt, createdAt } = client;
   return {
     _id: _id.toString(),
@@ -111,6 +123,7 @@ function toResponse(client: ClientRow): ClientDto {
     car,
     requiredTrips,
     minTripKm,
+    tripCounts,
     status,
     acceptedAt: acceptedAt?.toISOString() ?? null,
     createdAt: createdAt.toISOString(),

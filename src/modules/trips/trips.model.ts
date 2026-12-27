@@ -163,6 +163,12 @@ TripSchema.index({ organization: 1, startedAt: -1 });
 // A vehicle's trips, newest first
 TripSchema.index({ vehicleId: 1, startedAt: -1 });
 
+// A driver records one trip at a time, even if Start is pressed twice
+TripSchema.index(
+  { driver: 1 },
+  { name: 'one_recording_trip', unique: true, partialFilterExpression: { status: TripStatus.RECORDING } },
+);
+
 // A driver's evaluated trips, newest decision first (GET /drivers/:driverId/evaluations)
 TripSchema.index({ driver: 1, 'decision.decidedAt': -1 }, { partialFilterExpression: { decision: { $type: 'object' } } });
 

@@ -6,6 +6,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { acceptTermsSchema, type AcceptTermsDto } from './accept-terms.dto';
 import { myInsuranceSchema } from './my-insurance.response';
 import { MyInsuranceService } from './my-insurance.service';
+import { myInsuranceTripSchema } from './my-trip.response';
 
 // The logged-in driver's own insurance application. The insurer's side is ClientsController.
 @ApiBearerAuth()
@@ -43,6 +44,24 @@ export class MyInsuranceController {
   @Post('refuse')
   refuse(@CurrentUser() driver: UserDocument) {
     return this.myInsuranceService.refuse(driver);
+  }
+
+  @ApiOperation({ summary: 'Start a trip for my insurance company', description: 'The insurer can see this trip. One at a time.' })
+  @ApiResponse({ status: 201, standardSchema: BaseResponseSchema(myInsuranceTripSchema) })
+  @ApiResponse({
+    status: 409,
+    description: 'My application is not in progress, a trip is still unfinished, or no more are needed',
+  })
+  @Post('trips')
+  startTrip(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.startTrip(driver);
+  }
+
+  @ApiOperation({ summary: 'The trips I started for my insurance company, newest first' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(myInsuranceTripSchema.array()) })
+  @Get('trips')
+  listTrips(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.listTrips(driver);
   }
 
   @ApiOperation({ summary: 'Stop after accepting; the insurer loses access to my trips. This is final' })

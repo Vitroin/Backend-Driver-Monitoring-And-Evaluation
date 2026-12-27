@@ -3,7 +3,8 @@ import { SchemaTypes, Types } from 'mongoose';
 
 export enum ClientStatus {
   INVITED = 'invited', // registered; the client hasn't accepted or refused yet
-  DRIVING = 'driving', // accepted; now driving the trips
+  IN_PROGRESS = 'in_progress', // accepted; hasn't finished the required trips yet
+  UNDER_REVIEW = 'under_review', // drove all the trips; the insurer decides
   REFUSED = 'refused', // the client said no
   STOPPED = 'stopped', // the client accepted, then changed their mind
   WITHDRAWN = 'withdrawn', // stopped by the insurer

@@ -2,6 +2,7 @@ import { UserStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
 import { paginationSchema } from '@modules/trips/response';
 import { z } from 'zod';
+import { tripCountsSchema } from '../progress/trip-state';
 import { ClientStatus } from './client.model';
 
 export const clientSchema = z.object({
@@ -17,6 +18,7 @@ export const clientSchema = z.object({
   car: z.string().meta({ example: 'Hyundai Elantra 2022, white' }),
   requiredTrips: z.number().int().meta({ example: 10 }),
   minTripKm: z.number().meta({ example: 5 }),
+  tripCounts: tripCountsSchema,
   status: z.enum(ClientStatus),
   acceptedAt: z.iso.datetime().nullable().meta({ description: 'null = the client never accepted' }),
   createdAt: z.iso.datetime(),

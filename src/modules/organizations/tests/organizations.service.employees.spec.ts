@@ -2,8 +2,8 @@ import { Permission, UserRole, UserStatus } from '@common/enums';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { OrganizationTypes } from './organizations.enum';
-import { OrganizationsService } from './organizations.service';
+import { OrganizationTypes } from '../organizations.enum';
+import { OrganizationsService } from '../organizations.service';
 
 describe('OrganizationsService: employees and invitations', () => {
   const organizationsRepository = { findById: vi.fn() };

@@ -96,7 +96,7 @@ export class DefectsService {
    * so only the organization type tells them apart from fleet drivers.
    */
   private async requireFleet({ organization }: Viewer) {
-    const company = organization && (await this.organizationsService.findById(organization.toString()));
+    const company = organization && (await this.organizationsService.getById(organization.toString()));
     if (!company || company.organizationType !== OrganizationTypes.FLEET_COMPANY) {
       throw new ForbiddenException('Only fleet companies have defect reports');
     }

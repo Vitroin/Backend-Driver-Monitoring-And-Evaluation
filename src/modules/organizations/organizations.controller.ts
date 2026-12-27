@@ -9,14 +9,16 @@ import {
   employeeInvitedResponseSchema,
   employeeResponseSchema,
   organizationListResponseSchema,
-} from './response/organization.response';
+} from './response';
 import { AllowedRoles, BaseResponseSchema, CurrentUser, Public } from '@common';
 import { Permission, UserRole } from '@common/enums';
-import { CreateOrganizationSchema, type CreateOrganizationDto } from './dtos/create-organization.dto';
-import { InviteEmployeeSchema, type InviteEmployeeDto } from './dtos/invite-employee.dto';
 import type { UserDocument } from '@modules/users/user.model';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
 import {
+  type CreateOrganizationDto,
+  CreateOrganizationSchema,
+  type InviteEmployeeDto,
+  InviteEmployeeSchema,
   type UpdateEmployeePermissionsDto,
   type UpdateSettingsDto,
   updateEmployeePermissionsSchema,

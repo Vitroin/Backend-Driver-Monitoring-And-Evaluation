@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { Organization } from './organization.model';
-import { CreateOrganizationDto } from './dtos/create-organization.dto';
+import { CreateOrganizationDto } from './dtos';
 
 @Injectable()
 export class OrganizationsFactory {

@@ -11,13 +11,11 @@ import {
 } from '@nestjs/common';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import { mongo, Types } from 'mongoose';
-import { CreateOrganizationDto } from './dtos/create-organization.dto';
-import { InviteEmployeeDto } from './dtos/invite-employee.dto';
-import { OrganizationsFactory } from './organization.factory';
-import { OrganizationsRepository } from './organization.repository';
+import { CreateOrganizationDto, InviteEmployeeDto, UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
+import { OrganizationsFactory } from './organizations.factory';
+import { OrganizationsRepository } from './organizations.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
 import { effectivePermissions, normalizePermissions } from '@modules/access';
-import { UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
 import { requireOrganization } from './require-organization';
 
 @Injectable()
@@ -29,50 +27,6 @@ export class OrganizationsService {
     private readonly transactions: TransactionService,
     private readonly authService: AuthService,
   ) {}
-
-  findById(id: string) {
-    return this.organizationsRepository.findById(id);
-  }
-
-  /** The organization, or a 404. */
-  async getById(id: string) {
-    const organization = await this.organizationsRepository.findById(id);
-    if (!organization) throw new NotFoundException('Organization not found');
-    return organization;
-  }
-
-  // Every organization except the given one, by name (the privacy page's "share with" dropdown)
-  findAllExcept(organizationId: Types.ObjectId) {
-    return this.organizationsRepository.find(
-      { _id: { $ne: organizationId } },
-      { name: 1, organizationType: 1 },
-      { sort: { name: 1 } },
-    );
-  }
-
-  exists(id: Types.ObjectId): Promise<boolean> {
-    return this.organizationsRepository.exists({ _id: id });
-  }
-
-  async findAllOrganizations() {
-    const organizations = await this.organizationsRepository.find(
-      {},
-      {
-        name: 1,
-        organizationType: 1,
-        organizationOwner: 1,
-        createdAt: 1,
-      },
-      {
-        sort: { name: 1 },
-      },
-    );
-
-    return {
-      success: true,
-      data: organizations,
-    };
-  }
 
   /** Creates the organization, then its owner as a new invited user (emailed a link to set their password). All or nothing. */
   async createOrganization(createOrganizationDto: CreateOrganizationDto) {
@@ -106,6 +60,65 @@ export class OrganizationsService {
     }
   }
 
+  async findAllOrganizations() {
+    const organizations = await this.organizationsRepository.find(
+      {},
+      {
+        name: 1,
+        organizationType: 1,
+        organizationOwner: 1,
+        createdAt: 1,
+      },
+      {
+        sort: { name: 1 },
+      },
+    );
+
+    return {
+      success: true,
+      data: organizations,
+    };
+  }
+
+  // id is the logged-in user's organization; the super admin has none, so it can be missing
+  async getProfile(id: Types.ObjectId | undefined) {
+    const org = await this.getById(requireOrganization(id).toString());
+    return {
+      message: 'Organization',
+      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
+    };
+  }
+
+  async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {
+    const org = await this.organizationsRepository.updateById(id.toString(), {
+      $set: { 'settings.passThreshold': passThreshold, 'settings.speedLimitKmh': speedLimitKmh },
+    });
+    if (!org) throw new NotFoundException('Organization not found');
+    return {
+      message: 'Settings updated',
+      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
+    };
+  }
+
+  /** The organization's employees (instructors / analysts), by name. id is the logged-in user's organization. */
+  async listEmployees(id: Types.ObjectId | undefined) {
+    const org = await this.getById(requireOrganization(id).toString());
+
+    const employees = await this.usersService.findEmployees(org._id, EMPLOYEE_ROLES[org.organizationType]);
+    return {
+      message: 'Employees',
+      data: employees.map((employee) => ({
+        _id: employee._id,
+        name: employee.fullName,
+        username: employee.username,
+        email: employee.email,
+        status: employee.status,
+        permissions: employee.permissions,
+        createdAt: employee.get('createdAt') as Date,
+      })),
+    };
+  }
+
   /** Creates invites an employee into the organization */
   async inviteEmployee(organizationId: string, inviter: UserDocument, dto: InviteEmployeeDto) {
     const organization = await this.organizationsRepository.findOne({
@@ -128,72 +141,6 @@ export class OrganizationsService {
     return {
       success: true,
       message: 'Employee invited successfully',
-    };
-  }
-
-  //Will be used by Super_Admin to assign an owner to an organization. This is useful when the organization is created without an owner and the SuperAdmin wants to assign one later.
-  async assignOrganizationOwner(organizationId: string, ownerId: string) {
-    const organization = await this.getById(organizationId);
-    const owner = await this.usersService.findById(ownerId);
-    if (!owner) throw new NotFoundException('Owner not found');
-    organization.organizationOwner = owner._id;
-    await organization.save();
-    return {
-      success: true,
-      message: 'Organization owner assigned successfully',
-    };
-  }
-
-  /** Creates a DRIVER account in the organization and emails the setup link. 409 if the email is taken. */
-  async inviteDriver(organizationId: Types.ObjectId, fullName: string, email: string) {
-    await this.authService.inviteUser({
-      fullName,
-      email,
-      role: UserRole.DRIVER,
-      organization: organizationId.toString(),
-    });
-    const driver = await this.usersService.findByEmailInOrganization(email, organizationId.toString());
-    if (!driver) throw new InternalServerErrorException('Driver was not created');
-    return driver;
-  }
-
-  /** Emails a new activation link to a driver of this organization who hasn't activated yet. */
-  async resendDriverInvitation(organizationId: Types.ObjectId | undefined, driverId: Types.ObjectId) {
-    const organization = requireOrganization(organizationId);
-    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organization.toString());
-    if (!driver) throw new NotFoundException('Driver not found in this organization');
-    if (driver.status !== UserStatus.WAITING_FOR_ACTIVATION) {
-      throw new ConflictException('This driver has already activated their account');
-    }
-    await this.authService.resendInvitation(driver);
-    return { message: 'Invitation sent' };
-  }
-
-  // id is the logged-in user's organization; the super admin has none, so it can be missing
-  async getProfile(id: Types.ObjectId | undefined) {
-    const org = await this.getById(requireOrganization(id).toString());
-    return {
-      message: 'Organization',
-      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
-    };
-  }
-
-  /** The organization's employees (instructors / analysts), by name. id is the logged-in user's organization. */
-  async listEmployees(id: Types.ObjectId | undefined) {
-    const org = await this.getById(requireOrganization(id).toString());
-
-    const employees = await this.usersService.findEmployees(org._id, EMPLOYEE_ROLES[org.organizationType]);
-    return {
-      message: 'Employees',
-      data: employees.map((employee) => ({
-        _id: employee._id,
-        name: employee.fullName,
-        username: employee.username,
-        email: employee.email,
-        status: employee.status,
-        permissions: employee.permissions,
-        createdAt: employee.get('createdAt') as Date,
-      })),
     };
   }
 
@@ -233,6 +180,51 @@ export class OrganizationsService {
     return { message: 'Invitation sent' };
   }
 
+  /** Emails a new activation link to a driver of this organization who hasn't activated yet. */
+  async resendDriverInvitation(organizationId: Types.ObjectId | undefined, driverId: Types.ObjectId) {
+    const organization = requireOrganization(organizationId);
+    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organization.toString());
+    if (!driver) throw new NotFoundException('Driver not found in this organization');
+    if (driver.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new ConflictException('This driver has already activated their account');
+    }
+    await this.authService.resendInvitation(driver);
+    return { message: 'Invitation sent' };
+  }
+
+  //Will be used by Super_Admin to assign an owner to an organization. This is useful when the organization is created without an owner and the SuperAdmin wants to assign one later.
+  async assignOrganizationOwner(organizationId: string, ownerId: string) {
+    const organization = await this.getById(organizationId);
+    const owner = await this.usersService.findById(ownerId);
+    if (!owner) throw new NotFoundException('Owner not found');
+    organization.organizationOwner = owner._id;
+    await organization.save();
+    return {
+      success: true,
+      message: 'Organization owner assigned successfully',
+    };
+  }
+
+  /** The organization, or a 404. Also used by other modules. */
+  async getById(id: string) {
+    const organization = await this.organizationsRepository.findById(id);
+    if (!organization) throw new NotFoundException('Organization not found');
+    return organization;
+  }
+
+  /** Creates a DRIVER account in the organization and emails the setup link. 409 if the email is taken. */
+  async inviteDriver(organizationId: Types.ObjectId, fullName: string, email: string) {
+    await this.authService.inviteUser({
+      fullName,
+      email,
+      role: UserRole.DRIVER,
+      organization: organizationId.toString(),
+    });
+    const driver = await this.usersService.findByEmailInOrganization(email, organizationId.toString());
+    if (!driver) throw new InternalServerErrorException('Driver was not created');
+    return driver;
+  }
+
   /** The editor's organization and one of its employees, or a 404: never the owner, a driver, or someone elsewhere. */
   private async findOwnEmployee(editor: UserDocument, employeeId: Types.ObjectId) {
     const org = await this.getById(requireOrganization(editor.organization).toString());
@@ -243,16 +235,5 @@ export class OrganizationsService {
     );
     if (!employee) throw new NotFoundException('Employee not found in this organization');
     return { org, employee };
-  }
-
-  async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {
-    const org = await this.organizationsRepository.updateById(id.toString(), {
-      $set: { 'settings.passThreshold': passThreshold, 'settings.speedLimitKmh': speedLimitKmh },
-    });
-    if (!org) throw new NotFoundException('Organization not found');
-    return {
-      message: 'Settings updated',
-      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
-    };
   }
 }

@@ -24,7 +24,7 @@ describe('DefectsService', () => {
   const trips = { findViewableTrip: vi.fn() };
   const vehicles = { update: vi.fn() };
   const access = { resolveScope: vi.fn() };
-  const organizations = { findById: vi.fn() };
+  const organizations = { getById: vi.fn() };
   const transactions = { run: (work: () => Promise<unknown>) => work() };
   const service = new DefectsService(
     defects as never,
@@ -37,7 +37,7 @@ describe('DefectsService', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    organizations.findById.mockResolvedValue({ organizationType: OrganizationTypes.FLEET_COMPANY });
+    organizations.getById.mockResolvedValue({ organizationType: OrganizationTypes.FLEET_COMPANY });
     defects.create.mockResolvedValue({ _id: defectId });
     defects.findWithNames.mockResolvedValue([row]);
     defects.count.mockResolvedValue(1);
@@ -55,7 +55,7 @@ describe('DefectsService', () => {
   });
 
   it.each([OrganizationTypes.DRIVING_SCHOOL, OrganizationTypes.INSURANCE_COMPANY])('is refused in a %s', async (organizationType) => {
-    organizations.findById.mockResolvedValue({ organizationType });
+    organizations.getById.mockResolvedValue({ organizationType });
     const trainee = { _id: driver, role: UserRole.DRIVER, organization };
     await expect(service.report(trainee, tripId, { area: DefectArea.BRAKES, note: 'xyz' })).rejects.toMatchObject({ status: 403 });
     await expect(service.list(trainee, query)).rejects.toMatchObject({ status: 403 });

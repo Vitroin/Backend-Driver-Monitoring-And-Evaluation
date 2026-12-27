@@ -1,8 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
-import { OrganizationsService } from './organizations.service';
-import { requireOrganization } from './require-organization';
+import { OrganizationsService } from '../organizations.service';
+import { requireOrganization } from '../require-organization';
 
 describe('requireOrganization', () => {
   it('returns the id it was given', () => {

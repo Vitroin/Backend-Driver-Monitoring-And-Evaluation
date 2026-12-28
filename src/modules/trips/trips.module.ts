@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
@@ -28,6 +29,10 @@ import { TripCounterRepository } from './planning/trip-counter.repository';
 import { TripPlanningController } from './planning/trip-planning.controller';
 import { TripPlanningRepository } from './planning/trip-planning.repository';
 import { TripPlanningService } from './planning/trip-planning.service';
+import { TRIP_PROCESSING_QUEUE } from './processing/trip-processing.constant';
+import { TripProcessingProcessor } from './processing/trip-processing.processor';
+import { TripProcessingQueue } from './processing/trip-processing.queue';
+import { TripProcessingService } from './processing/trip-processing.service';
 import { TripRecordingController } from './recording/trip-recording.controller';
 import { TripRecordingRepository } from './recording/trip-recording.repository';
 import { TripRecordingService } from './recording/trip-recording.service';
@@ -48,6 +53,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
       // Read only, for the pass threshold in evaluations
       { name: Organization.name, schema: OrganizationSchema },
     ]),
+    BullModule.registerQueue({ name: TRIP_PROCESSING_QUEUE }),
     IncidentsModule,
     AccessModule,
     TransactionsModule,
@@ -81,6 +87,9 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TelemetryGateway,
     TelemetryService,
     TelemetryBatchRepository,
+    TripProcessingQueue,
+    TripProcessingProcessor,
+    TripProcessingService,
   ],
   exports: [TripsService, TripStatsService, TripRecordingService, TripMapService],
 })

@@ -15,6 +15,15 @@ export class TelemetryBatchRepository extends BaseRepository<TelemetryBatch> {
     await this.model.updateOne({ trip, sequence }, { $setOnInsert: { samples, detections } }, { upsert: true }).exec();
   }
 
+  /** The trip's batches in order, streamed so a long trip is never all in memory. */
+  streamBatches(trip: Types.ObjectId): AsyncIterable<Pick<TelemetryBatch, 'samples'>> {
+    return this.model
+      .find({ trip }, 'samples -_id')
+      .sort({ sequence: 1 })
+      .lean<Pick<TelemetryBatch, 'samples'>>()
+      .cursor();
+  }
+
   /** The sequences stored for this trip, lowest first. */
   async findSequences(trip: Types.ObjectId): Promise<number[]> {
     const batches = await this.model.find({ trip }, 'sequence -_id').sort({ sequence: 1 }).lean().exec();

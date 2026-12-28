@@ -8,7 +8,7 @@ import { TokenRepository } from './token.repository';
 describe('RefreshTokenService', () => {
   let service: RefreshTokenService;
   const tokenRepository = {
-    create: vi.fn(),
+    createSession: vi.fn(),
     findByTokenHash: vi.fn(),
     rotate: vi.fn(),
     deleteById: vi.fn(),
@@ -22,7 +22,11 @@ describe('RefreshTokenService', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     const moduleRef = await Test.createTestingModule({
-      providers: [RefreshTokenService, { provide: TokenRepository, useValue: tokenRepository }, { provide: ConfigService, useValue: config }],
+      providers: [
+        RefreshTokenService,
+        { provide: TokenRepository, useValue: tokenRepository },
+        { provide: ConfigService, useValue: config },
+      ],
     }).compile();
     service = moduleRef.get(RefreshTokenService);
   });
@@ -34,9 +38,9 @@ describe('RefreshTokenService', () => {
 
       const raw = await service.create(params);
 
-      const stored = tokenRepository.create.mock.calls[0][0];
+      const stored = tokenRepository.createSession.mock.calls[0][0];
       expect(stored).toMatchObject({
-        id: params.sid,
+        sid: params.sid,
         userId: params.userId,
         securityStamp: params.securityStamp,
         tokenHash: sha256(raw),

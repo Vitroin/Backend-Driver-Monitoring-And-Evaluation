@@ -35,12 +35,12 @@ describe('RolesGuard', () => {
   });
 
   it('lets a user with an allowed role through', () => {
-    withMetadata({ roles: [UserRole.EMPLOYEE] });
+    withMetadata({ roles: [UserRole.DRIVER] });
     expect(guard.canActivate(context)).toBe(true);
   });
 
   it('always lets a super admin through', () => {
-    withMetadata({ roles: [UserRole.EMPLOYEE] });
+    withMetadata({ roles: [UserRole.DRIVER] });
     request.user = buildUser({ role: UserRole.SUPER_ADMIN });
     expect(guard.canActivate(context)).toBe(true);
   });

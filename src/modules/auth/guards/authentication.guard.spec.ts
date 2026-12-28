@@ -1,10 +1,10 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { TokenExpiredError } from 'jsonwebtoken';
-import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserStatus } from '@common/enums';
-import type { UsersService } from '@modules/users';
+import type { UsersService } from '@modules/users/users.service';
+import { Types } from 'mongoose';
 import type { TokenService } from '../token';
 import { AuthenticationGuard } from './authentication.guard';
 import { buildUser } from '../../../../test/factories/user.factory';
@@ -13,7 +13,11 @@ describe('AuthenticationGuard', () => {
   const tokenService = { verifyAccessToken: vi.fn(), isAccessTokenBlocked: vi.fn() };
   const usersService = { findForAuthentication: vi.fn() };
   const reflector = { getAllAndOverride: vi.fn() };
-  const guard = new AuthenticationGuard(tokenService as unknown as TokenService, usersService as unknown as UsersService, reflector as unknown as Reflector);
+  const guard = new AuthenticationGuard(
+    tokenService as unknown as TokenService,
+    usersService as unknown as UsersService,
+    reflector as unknown as Reflector,
+  );
 
   let request: { headers: { authorization?: string }; user?: unknown; session?: unknown };
   const context = {
@@ -22,8 +26,14 @@ describe('AuthenticationGuard', () => {
     switchToHttp: () => ({ getRequest: () => request }),
   } as unknown as ExecutionContext;
 
-  const user = buildUser({ id: randomUUID() });
-  const payload = { sid: randomUUID(), userId: user.id, securityStamp: user.securityStamp, iat: 1, exp: 2_000_000_000 };
+  const user = buildUser();
+  const payload = {
+    sid: new Types.ObjectId().toString(),
+    userId: user.id,
+    securityStamp: user.securityStamp.toString(),
+    iat: 1,
+    exp: 2_000_000_000,
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -66,7 +76,9 @@ describe('AuthenticationGuard', () => {
     tokenService.verifyAccessToken.mockImplementationOnce(() => {
       throw new TokenExpiredError('jwt expired', new Date());
     });
-    await expect(guard.canActivate(context)).rejects.toThrow(new UnauthorizedException('Token has expired. Please login again'));
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      new UnauthorizedException('Token has expired. Please login again'),
+    );
   });
 
   it('returns 401 for a token that fails verification', async () => {
@@ -93,17 +105,22 @@ describe('AuthenticationGuard', () => {
   });
 
   it('returns 401 when the security stamp was rotated after the token was issued', async () => {
-    usersService.findForAuthentication.mockResolvedValueOnce({ ...user, securityStamp: randomUUID() });
+    usersService.findForAuthentication.mockResolvedValueOnce({ ...user, securityStamp: new Types.ObjectId() });
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('returns 403 for a user who is not active', async () => {
-    usersService.findForAuthentication.mockResolvedValueOnce({ ...user, status: UserStatus.DISABLED });
-    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
-  });
+  it.each([UserStatus.INACTIVE, UserStatus.WAITING_FOR_ACTIVATION])(
+    'returns 403 for a user who is %s',
+    async (status) => {
+      usersService.findForAuthentication.mockResolvedValueOnce({ ...user, status });
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
 
   it('returns 403 for a user who must change their password', async () => {
     usersService.findForAuthentication.mockResolvedValueOnce({ ...user, mustChangePassword: true });
-    await expect(guard.canActivate(context)).rejects.toThrow(new ForbiddenException('Password change required. Please change your password to continue'));
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      new ForbiddenException('Password change required. Please change your password to continue'),
+    );
   });
 });

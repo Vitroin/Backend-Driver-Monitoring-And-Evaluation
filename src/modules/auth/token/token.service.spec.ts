@@ -3,21 +3,22 @@ import { UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TokenService } from './token.service';
-import { RefreshTokenService } from './refresh-token.service';
-import { AccessTokenService } from './access token/access-token.service';
-import { OneTimeTokenService } from './one-time-token/one-time-token.service';
+import { RefreshTokenService } from './refresh';
+import { AccessTokenService } from './access';
+import { OneTimeTokenService } from './one-time';
 import { OneTimeTokenPurpose } from './token.constants';
-import { RefreshToken } from './refresh/token.model';
+import type { RefreshTokenDocument } from './refresh/token.model';
+import { Types } from 'mongoose';
 
-const buildRefreshToken = (overrides: Partial<RefreshToken> = {}): RefreshToken =>
-  Object.assign(new RefreshToken(), {
-    id: randomUUID(),
-    userId: randomUUID(),
-    securityStamp: randomUUID(),
+const buildRefreshToken = (overrides: Partial<RefreshTokenDocument> = {}) =>
+  ({
+    id: new Types.ObjectId().toString(),
+    userId: new Types.ObjectId(),
+    securityStamp: new Types.ObjectId(),
     tokenHash: 'hash',
     expiresAt: new Date(Date.now() + 60_000),
     ...overrides,
-  });
+  }) as RefreshTokenDocument;
 
 describe('TokenService', () => {
   let service: TokenService;
@@ -75,8 +76,8 @@ describe('TokenService', () => {
 
       await expect(service.findRefreshSession('raw')).resolves.toEqual({
         id: token.id,
-        userId: token.userId,
-        securityStamp: token.securityStamp,
+        userId: token.userId.toString(),
+        securityStamp: token.securityStamp.toString(),
         tokenHash: token.tokenHash,
       });
     });
@@ -170,22 +171,26 @@ describe('TokenService', () => {
   describe('issueOneTimeToken', () => {
     it('delegates to the one-time token service', async () => {
       oneTimeTokens.issue.mockResolvedValue('token');
-      await expect(service.issueOneTimeToken(OneTimeTokenPurpose.PASSWORD_RESET, 'user')).resolves.toBe('token');
-      expect(oneTimeTokens.issue).toHaveBeenCalledWith(OneTimeTokenPurpose.PASSWORD_RESET, 'user');
+      await expect(service.issueOneTimeToken(OneTimeTokenPurpose.FORCED_PASSWORD_CHANGE, 'user')).resolves.toBe(
+        'token',
+      );
+      expect(oneTimeTokens.issue).toHaveBeenCalledWith(OneTimeTokenPurpose.FORCED_PASSWORD_CHANGE, 'user');
     });
   });
 
   describe('consumeOneTimeToken', () => {
     it('returns the user id the token was issued for', async () => {
       oneTimeTokens.consume.mockResolvedValue('user');
-      await expect(service.consumeOneTimeToken(OneTimeTokenPurpose.PASSWORD_RESET, 'token')).resolves.toBe('user');
+      await expect(service.consumeOneTimeToken(OneTimeTokenPurpose.FORCED_PASSWORD_CHANGE, 'token')).resolves.toBe(
+        'user',
+      );
     });
 
     it('propagates an invalid token error', async () => {
       oneTimeTokens.consume.mockRejectedValueOnce(new UnauthorizedException());
-      await expect(service.consumeOneTimeToken(OneTimeTokenPurpose.PASSWORD_RESET, 'token')).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
+      await expect(
+        service.consumeOneTimeToken(OneTimeTokenPurpose.FORCED_PASSWORD_CHANGE, 'token'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 });

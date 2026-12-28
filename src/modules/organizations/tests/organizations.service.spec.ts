@@ -1,18 +1,81 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { UserRole, UserStatus } from '@common/enums';
+import { NotFoundException } from '@nestjs/common';
+import { Types } from 'mongoose';
+import { OrganizationTypes } from '../organizations.enum';
 import { OrganizationsService } from '../organizations.service';
 
+// createOrganization, changeOwner, and employees and invitations have spec files of their own
 describe('OrganizationsService', () => {
-  let service: OrganizationsService;
+  const organization = {
+    _id: new Types.ObjectId(),
+    name: 'Nile Swift',
+    organizationType: OrganizationTypes.FLEET_COMPANY,
+    settings: { passThreshold: 75, speedLimitKmh: 40 },
+  };
+  const repository = { find: vi.fn(), findById: vi.fn(), updateById: vi.fn() };
+  const users = { findEmployees: vi.fn() };
+  const service = new OrganizationsService(repository as never, {} as never, users as never, {} as never, {} as never);
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [OrganizationsService],
-    }).compile();
-
-    service = module.get<OrganizationsService>(OrganizationsService);
+  beforeEach(() => {
+    vi.resetAllMocks();
+    repository.findById.mockResolvedValue(organization);
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+  it('lists every organization by name', async () => {
+    repository.find.mockResolvedValue([organization]);
+    await expect(service.findAllOrganizations()).resolves.toEqual({ success: true, data: [organization] });
+    expect(repository.find.mock.calls[0][2]).toEqual({ sort: { name: 1 } });
+  });
+
+  it('shows members the profile of their organization', async () => {
+    const { data } = await service.getProfile(organization._id);
+    expect(data).toEqual({
+      _id: organization._id,
+      name: 'Nile Swift',
+      type: OrganizationTypes.FLEET_COMPANY,
+      settings: organization.settings,
+    });
+  });
+
+  it('is a 404 for the profile of a super admin, who has no organization', async () => {
+    await expect(service.getProfile(undefined)).rejects.toThrow(NotFoundException);
+  });
+
+  describe('updateSettings', () => {
+    const settings = { passThreshold: 80, speedLimitKmh: 60 };
+
+    it('changes the two settings and nothing else', async () => {
+      repository.updateById.mockResolvedValue({ ...organization, settings });
+      const { data } = await service.updateSettings(organization._id, settings);
+      expect(repository.updateById).toHaveBeenCalledWith(organization._id.toString(), {
+        $set: { 'settings.passThreshold': 80, 'settings.speedLimitKmh': 60 },
+      });
+      expect(data.settings).toEqual(settings);
+    });
+
+    it('is a 404 for an unknown organization', async () => {
+      repository.updateById.mockResolvedValue(null);
+      await expect(service.updateSettings(organization._id, settings)).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  it("lists the employee role of the organization's type, without their password hash", async () => {
+    const createdAt = new Date();
+    users.findEmployees.mockResolvedValue([
+      {
+        _id: new Types.ObjectId(),
+        fullName: 'Laila',
+        username: 'laila-a1b2c',
+        email: 'laila@example.com',
+        status: UserStatus.ACTIVE,
+        permissions: [],
+        passwordHash: 'secret-hash',
+        get: () => createdAt,
+      },
+    ]);
+    const { data } = await service.listEmployees(organization._id);
+    expect(users.findEmployees).toHaveBeenCalledWith(organization._id, UserRole.FLEET_ANALYST);
+    expect(data[0]).toMatchObject({ name: 'Laila', createdAt });
+    expect(JSON.stringify(data)).not.toContain('secret-hash');
   });
 });

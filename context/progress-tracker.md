@@ -19,7 +19,7 @@ The resume point. Read this first, update it last
 | Insurance clients, claims | Done | Extras: [10](spec/10-insurance-extras.md) |
 | Driver dashboards, trip map, PDF report | Done | Real data needs 01 and 02 |
 | [01 Trip ingestion](spec/01-trip-ingestion.md) | Partial | Built and tested on a running server; needs the car, and rules for abandoned trips |
-| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Not started | **The critical path.** Uploaded trips now wait in `processing` |
+| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Partial | **The critical path.** A BullMQ worker measures uploaded trips; incidents and the score are missing |
 | [03 Notifications](spec/03-notifications.md) | Partial | Storage and gateway exist; nothing emits |
 | [04 Event video clips](spec/04-event-video-clips.md) | Not started | |
 | [05 AI coaching](spec/05-ai-coaching.md) | Partial | Proxy exists; FastAPI returns placeholders |
@@ -33,7 +33,7 @@ Measured 2026-12-29. A new failure against this is yours to fix.
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | **56 files, 378 tests, all passed** |
+| `npx vitest run` | **58 files, 390 tests, all passed** |
 | `npx tsc --noEmit --incremental false` | No errors |
 | `npx oxlint src/ test/` | Has pre-existing warnings (unused imports, empty files); compare before and after your change |
 | `npx nest build` | Succeeds |
@@ -66,6 +66,8 @@ The code that reads a socket's token moved from the notifications gateway to
 
 **Fixed:** socket messages with a `null` payload failed with "Internal server error", and all socket clients shared one rate
 limit. The library's `ThrottlerGuard` only knows HTTP; `core/throttler/app-throttler.guard.ts` now handles both.
+
+**Queue:** `trip-processing` (BullMQ) measures uploaded trips. Checked on a running server, also starting without Redis.
 
 **Tests:** the 14 failing spec files are fixed ([spec 07](spec/07-test-suite-and-ci.md)).
 

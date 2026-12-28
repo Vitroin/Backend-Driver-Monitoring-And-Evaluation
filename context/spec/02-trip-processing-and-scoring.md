@@ -1,6 +1,6 @@
 # 02 Trip processing and scoring
 
-**Status:** Not started · **Priority:** P0 · **Requirements:** FR-SCR-01..04, FR-SCR-07..09, FR-DAC-05, FR-DAC-09, FR-TRP-04, FR-TRP-10, NFR-PERF-06, SRS §8
+**Status:** Partial · **Priority:** P0 · **Requirements:** FR-SCR-01..04, FR-SCR-07..09, FR-DAC-05, FR-DAC-09, FR-TRP-04, FR-TRP-10, NFR-PERF-06, SRS §8
 
 ## Goal
 
@@ -15,13 +15,21 @@ Turn an uploaded trip into incidents, measurements and a score, and finish it as
 - `TRIP_COMPLETED_EVENT` is declared in `trips/helpers/trip-events.ts` but never emitted.
 - FastAPI has `POST /analysis/trip` with a dummy rule. This API never calls it.
 
+- The BullMQ queue `trip-processing` (`modules/trips/processing/`) measures each uploaded trip. `telemetry:complete`
+  queues it; trips left without a job are queued when the API starts. 5 tries, 5 to 40 s apart.
+- The trip then **stays in `processing`** without a score.
+
+How the measurements work (`trip-measurements.ts`): distance is speed × time. Across a gap longer than 2 s it is the
+straight line between the GPS positions. The average speed includes stops. What was never measured stays `null`.
+
 ## Scope
 
-- [ ] A BullMQ queue and worker for processing
+- [x] A BullMQ queue and worker for processing
+- [x] Save `durationSeconds`, `distanceKm`, average and top speed
 - [ ] Send the trip's signals to FastAPI and validate its answer with Zod
 - [ ] Merge driving-action incidents with the Pi's driver-state events
 - [ ] Penalty per incident: `P = R × F × D × S × C` (SRS §8.2)
-- [ ] Save incidents, `durationSeconds`, `distanceKm`, average and top speed, `eventsCount` and `score`
+- [ ] Save incidents, `eventsCount` and `score`
 - [ ] Set `completed`, or `failed` with a reason, and emit `TRIP_COMPLETED_EVENT` after commit
 
 ## Rules
@@ -47,6 +55,7 @@ The `Incident` model also has no field yet for duration, confidence, verificatio
 
 ## Open questions
 
+- What should happen to a trip whose job failed 5 times? It stays in `processing` and is tried again at the next start.
 - Are the SRS weights final? They are marked TBC.
 - Normalize scores by trip length (SRS OI-09)?
 - One FastAPI call per trip, or chunks for long trips?

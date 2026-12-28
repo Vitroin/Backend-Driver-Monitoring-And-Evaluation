@@ -11,7 +11,7 @@ changing structure, and the invariants.
 | Framework | NestJS 12 on Fastify 5 | Not Express |
 | Language | TypeScript 6, compiled by SWC | **SWC does not type-check**: run `tsc` separately |
 | Database | MongoDB 8, Mongoose 9 | Transactions need a replica set |
-| Cache, jobs | Redis through `CacheService`; BullMQ | One queue today: `mail` |
+| Cache, jobs | Redis through `CacheService`; BullMQ | Queues: `mail` and `trip-processing`. For slow work nobody waits for; not for answers to a request |
 | Validation | Zod 4 with `StandardSchemaValidationPipe` | Also validates env vars and generates Swagger |
 | Auth | HS256 access JWT, rotating opaque refresh token, argon2 | |
 | Real time | Socket.IO: default namespace (notifications), `/telemetry` (car data) | Answers requests only; nothing is pushed yet |
@@ -98,3 +98,4 @@ These must stay true after every change. If a task seems to need breaking one, s
 14. **Vehicles are retired, not deleted**, and trips keep the vehicle's label from planning time.
 15. **An AI failure never breaks a core feature.** The PDF is generated without recommendations when
     FastAPI fails; keep that pattern.
+16. **Queue jobs can run twice** (a retry, a crash), so running one again must give the same result.

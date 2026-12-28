@@ -13,7 +13,7 @@ until the team confirms them.
 | # | Feature | Status | Priority | Depends on |
 |---|---|---|---|---|
 | [01](01-trip-ingestion.md) | Trip ingestion through the driver's phone | Partial | P0 | |
-| [02](02-trip-processing-and-scoring.md) | Trip processing and scoring | Not started | P0 | 01, FastAPI 02–04 |
+| [02](02-trip-processing-and-scoring.md) | Trip processing and scoring | Partial | P0 | 01, FastAPI 02–04 |
 | [03](03-notifications.md) | Notification events and real-time push | Partial | P1 | 02 |
 | [04](04-event-video-clips.md) | Event video clips | Not started | P1 | 01 |
 | [05](05-ai-coaching.md) | AI coaching with driver data | Partial | P1 | FastAPI 01 |

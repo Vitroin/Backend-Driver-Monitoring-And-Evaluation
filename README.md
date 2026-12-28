@@ -101,7 +101,7 @@ Dashed lines are parts of the design that are not built yet.
 | Language / build | TypeScript 6, compiled with SWC (`nest build`, `"builder": "swc"`) |
 | Database | MongoDB 8 through Mongoose 9 (transactions use `AsyncLocalStorage`) |
 | Cache | `@nestjs/cache-manager` + Keyv Redis store |
-| Background jobs | BullMQ on Redis (mail queue) |
+| Background jobs | BullMQ on Redis (mail and trip processing) |
 | Validation | Zod 4 through Nest's `StandardSchemaValidationPipe`. The same Zod schemas validate environment variables and generate Swagger docs. |
 | API docs | Swagger UI at **`/api`** |
 | Auth | JWT access tokens (HS256), rotating opaque refresh tokens, argon2 password hashing |
@@ -252,6 +252,7 @@ src/
     │   ├── planning/          # plan / change / cancel a trip, trip codes, safety rules (trip-safety.ts)
     │   ├── evaluations/       # pass / fail decisions
     │   ├── recording/         # starts and stops a trip (also used by insurance/)
+    │   ├── processing/        # BullMQ worker: measures an uploaded trip (distance, duration, speeds)
     │   ├── ingestion/         # Socket.IO namespace /telemetry: the car's readings, sent by the driver's phone
     │   ├── stats/             # totals per driver, per vehicle or overall (used by fleet/)
     │   └── trip-map/          # TripRoutePoint model, route maths, map service + controller
@@ -301,7 +302,7 @@ stateDiagram-v2
 - A driver can have only **one** trip recording at a time (unique index `one_recording_trip`).
 - `startedAt` holds the planned start while the trip is `planned`, and the actual start once recording begins.
 - `vehicleId` points at the vehicle; `vehicle` keeps its label from when the trip was planned, so renaming a vehicle does not change old reports.
-- Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
+- Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. The measurements are filled in first, by the `trip-processing` queue; nothing fills in `eventsCount` and `score` yet. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
 - Each trip copies `organization` from its driver, so an organization's trips can be listed with one query.
 - **Score** = 100 − the sum of `pointsDeducted` of the trip's counted incidents (floored at 0). Incidents dismissed as `false_positive` do not count. *The score is recomputed when an event is reviewed; nothing computes it when a trip is first processed yet.*
 - `eventsCount` counts only the incidents that still count toward the score.
@@ -538,6 +539,7 @@ erDiagram
 | `otp-cooldown:<purpose>:<userId>` | when the last OTP was issued | 60 seconds |
 | `one_time_token:<purpose>:<sha256(token)>` | user id | 15 min (forced password change), 8 h (account activation) |
 | `blocked_access_token:<sid>` | `true` (set on logout) | the rest of the access token's lifetime |
+| BullMQ queue `trip-processing` | ids of uploaded trips to measure | removed once done; failed jobs kept for 1 day |
 | BullMQ queue `mail` | email jobs | removed once sent; failed jobs kept for 1 day |
 
 ---
@@ -1082,7 +1084,7 @@ Only the insurance seed creates GPS routes (made up, not on real streets). For t
 
 Unit tests sit next to the code (`*.spec.ts`), or in the module's `tests/` folder for organizations, supervision, reports, consents and insurance. They cover permissions and the driver scope, OTPs, access tokens and token cleanup, organizations (create, employees, change owner), supervision, vehicles and plates, trip planning and its safety rules, trip access, event review, evaluations, fleet figures, defects, the report data, consents, transactions and every part of insurance.
 
-On 2026-12-29 all 56 spec files passed (378 tests). Tests that need a user build one with `buildUser()` from `test/factories/user.factory.ts`.
+On 2026-12-29 all 58 spec files passed (390 tests). Tests that need a user build one with `buildUser()` from `test/factories/user.factory.ts`.
 
 On 2026-12-28 the whole API was also tested against running servers with temporary databases: every business flow, all 112 routes with every role, about 10,000 invalid requests, simultaneous requests, rate limits, email retries, the seeds, and lists with 20,000 trips. The problems found are in [What's left](#whats-left). Real email delivery, video uploads and the real AI service were not part of it.
 
@@ -1208,7 +1210,7 @@ If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another p
 #### P2 — Missing core features
 
 - [ ] **Trip ingestion, the rest.** The car's own Bluetooth software, and closing trips whose phone never came back (they stay `uploading`).
-- [ ] **Trip processing.** Run the AI model on the uploaded data, create the incidents, compute `durationSeconds`, `distanceKm`, average and top speed, `eventsCount` and `score`, and move the trip to `completed` or `failed` (event review already re-scores, using the same rule).
+- [ ] **Trip processing, the rest.** The queue already measures distance, duration and speeds. Still missing: run the AI model on the readings, create the incidents, compute `eventsCount` and `score`, and move the trip to `completed` or `failed` (event review already re-scores, using the same rule).
 - [ ] **Use the SRS §8.4 long-term score.** `longTermScore()` exists but the endpoints use a plain average.
 - [ ] **Notification events.** Emit `TRIP_COMPLETED_EVENT` (declared in `trip-events.ts` but never emitted or listened to) and create `trip_report_ready` and `high_risk_event` notifications for the driver and their instructor.
 - [ ] **Real-time push.** Join each socket to a per-user room and `emit` new notifications. The gateway only answers requests today.

@@ -9,6 +9,8 @@ services:
     environment:
       # override the hosts so the container talks to the other services, not 127.0.0.1
       PORT: 3000
+      # the frontend's nginx. Don't let clients reach this port directly: they could make up their address
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-1}
       # directConnection: use this server, not the host name saved in the replica set
       DB_URL: mongodb://mongo:27017/Sahi?directConnection=true
       REDIS_HOST: redis

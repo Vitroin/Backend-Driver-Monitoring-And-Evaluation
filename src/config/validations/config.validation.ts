@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const environmentVariablesValidationSchema = z.object({
   PORT: z.coerce.number().default(3000),
+  TRUSTED_PROXIES: z.coerce.number().int().min(0).max(5).default(0),
 
   DB_URL: z.string().nonempty({ message: 'DB_URL is required' }),
 

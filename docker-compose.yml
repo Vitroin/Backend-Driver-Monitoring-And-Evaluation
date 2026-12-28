@@ -1,30 +1,62 @@
 services:
   api:
     build: .
+    restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Another host port, when `npm run r` already uses 3000: set API_PORT=3001
+      - "${API_PORT:-3000}:3000"
     env_file: .env
     environment:
       # override the hosts so the container talks to the other services, not 127.0.0.1
-      DB_URL: mongodb://mongo:27017/Sahi?replicaSet=rs0
+      PORT: 3000
+      # directConnection: use this server, not the host name saved in the replica set
+      DB_URL: mongodb://mongo:27017/Sahi?directConnection=true
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # the AI service runs on your computer, outside Docker
+      FASTAPI_URL: http://host.docker.internal:8000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - mongo
-      - redis
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   mongo:
     image: mongo:8
+    restart: unless-stopped
     ports:
-      - "27017:27017"
+      # 27018 on your computer, so it can run beside a local MongoDB
+      - "127.0.0.1:27018:27017"
     volumes:
       - mongo-data:/data/db   # keeps your data when the container restarts
-    command: ["--replSet", "rs0", "--bind_ip_all"]  
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    healthcheck:
+      # Starts the replica set the first time (transactions need one), then waits until it accepts writes
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          try { rs.status() } catch (error) {
+            if (error.codeName !== 'NotYetInitialized') throw error;
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] });
+          }
+          if (!db.hello().isWritablePrimary) quit(1);
+      interval: 5s
+      timeout: 10s
+      retries: 20
 
   redis:
     image: redis:8-alpine
-    ports:
-      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   mongo-data:

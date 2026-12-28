@@ -942,14 +942,13 @@ On 2026-12-27, 27 of the 41 spec files passed (199 of 210 tests). The 14 failing
 The `Dockerfile` has three stages: Bun builds the app, Bun installs production dependencies only, and the result runs on `node:24-alpine` as a non-root user. It exposes port 3000 and runs `node dist/main.js`.
 
 ```bash
-docker compose up --build      # api + mongo:8 (replica set rs0) + redis:8-alpine, reads .env
+docker compose up --build -d   # api + mongo:8 + redis:8-alpine, reads .env
 ```
 
-The `mongo` service starts with `--replSet rs0 --bind_ip_all` and keeps its data in the `mongo-data` volume. The replica set must be initiated **once** after the first start:
+The replica set starts by itself the first time, and the API waits until MongoDB and Redis are ready. MongoDB keeps its data in the `mongo-data` volume and is on port 27018 of your computer, so it can run beside a local one.
 
-```bash
-docker compose exec mongo mongosh --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})"
-```
+If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another port first.
+
 
 ---
 

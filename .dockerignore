@@ -22,6 +22,9 @@ vitest.config.ts
 vitest.config.e2e.ts
 
 # Editor / OS files
+.claude
+.github
+wsl.md
 .vscode
 .idea
 *.log

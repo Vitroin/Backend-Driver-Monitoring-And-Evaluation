@@ -9,11 +9,18 @@ import { Types } from 'mongoose';
 import { ClientStatus } from '../clients/client.model';
 import { ClientsRepository } from '../clients/clients.repository';
 import { type InsuranceTripDto, toInsuranceTrip } from '../progress/insurance-trip.response';
+import { ProgressService } from '../progress/progress.service';
 import { getTripState, TripState } from '../progress/trip-state';
 import type { ClientTripMapDto } from './client-trip-map.response';
 
 // Before accepting, and after refusing, stopping or being withdrawn, the insurer sees no trips
-const SHARING_STATUSES = [ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW];
+const SHARING_STATUSES = [
+  ClientStatus.IN_PROGRESS,
+  ClientStatus.UNDER_REVIEW,
+  ClientStatus.DECLINED,
+  ClientStatus.OFFERED,
+  ClientStatus.INSURED,
+];
 
 /** The trips an insurer's clients drove for it. */
 @Injectable()
@@ -22,6 +29,7 @@ export class ClientTripsService {
     private readonly clientsRepository: ClientsRepository,
     private readonly tripRecordingService: TripRecordingService,
     private readonly tripMapService: TripMapService,
+    private readonly progressService: ProgressService,
   ) {}
 
   /** Newest first, including trips that failed or were too short to count. */
@@ -50,9 +58,10 @@ export class ClientTripsService {
     };
   }
 
-  /** The company's client, only while they share their trips with it. */
-  private async findClientSharingTrips(employee: Viewer, _id: Types.ObjectId) {
+  /** The company's client, with the status up to date. Only while they share their trips with it. */
+  async findClientSharingTrips(employee: Viewer, _id: Types.ObjectId) {
     const organization = requireOrganization(employee.organization);
+    await this.progressService.moveFinishedToReview({ _id, organization });
     const client = await this.clientsRepository.findOne({ _id, organization });
     if (!client) throw new NotFoundException('Client not found');
     if (!SHARING_STATUSES.includes(client.status)) {

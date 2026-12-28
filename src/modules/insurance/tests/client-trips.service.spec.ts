@@ -12,7 +12,8 @@ describe('ClientTripsService', () => {
   const clients = { findOne: vi.fn() };
   const trips = { findOfDrivers: vi.fn() };
   const maps = { getDriverTripMap: vi.fn() };
-  const service = new ClientTripsService(clients as never, trips as never, maps as never);
+  const progress = { moveFinishedToReview: vi.fn() };
+  const service = new ClientTripsService(clients as never, trips as never, maps as never, progress as never);
 
   const clientIs = (status: ClientStatus) => clients.findOne.mockResolvedValue({ driver, minTripKm: 5, status });
   const mapOf = (status: TripStatus) => ({
@@ -31,6 +32,7 @@ describe('ClientTripsService', () => {
       { _id: tripId, status: TripStatus.COMPLETED, distanceKm: 3, startedAt: new Date() },
     ]);
     const { data } = await service.list(employee, clientId);
+    expect(progress.moveFinishedToReview).toHaveBeenCalledWith({ _id: clientId, organization });
     expect(clients.findOne).toHaveBeenCalledWith({ _id: clientId, organization });
     expect(trips.findOfDrivers).toHaveBeenCalledWith([driver]);
     expect(data).toMatchObject([{ _id: tripId.toString(), state: TripState.TOO_SHORT }]);

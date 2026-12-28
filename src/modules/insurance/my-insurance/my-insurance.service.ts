@@ -1,10 +1,12 @@
 import type { DataResponseDto, MessageResponseDto } from '@common';
+import { egyptDay } from '@common/types';
 import type { Viewer } from '@modules/access';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { TripRecordingService } from '@modules/trips/recording/trip-recording.service';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ClientStatus } from '../clients/client.model';
 import { ClientsRepository } from '../clients/clients.repository';
+import type { OfferDto } from '../clients/dtos';
 import { type InsuranceTripDto, toInsuranceTrip } from '../progress/insurance-trip.response';
 import { ProgressService } from '../progress/progress.service';
 import type { AcceptTermsDto } from './accept-terms.dto';
@@ -23,6 +25,7 @@ export class MyInsuranceService {
   async get(driver: Viewer): Promise<DataResponseDto<MyInsuranceDto>> {
     const client = await this.findMine(driver);
     const { organization, car, requiredTrips, minTripKm, status, acceptedAt } = client;
+    const { yearlyPriceEgp, declineReason, insuredFrom, insuredUntil } = client;
     const [insurer, tripCounts] = await Promise.all([
       this.organizationsService.getById(organization.toString()),
       this.progressService.countTrips([client]),
@@ -37,6 +40,10 @@ export class MyInsuranceService {
         tripCounts: tripCounts.get(client._id.toString())!,
         status,
         acceptedAt: acceptedAt?.toISOString() ?? null,
+        yearlyPriceEgp,
+        declineReason,
+        insuredFrom,
+        insuredUntil,
       },
     };
   }
@@ -59,6 +66,28 @@ export class MyInsuranceService {
   async refuse(driver: Viewer): Promise<MessageResponseDto> {
     await this.end(driver, [ClientStatus.INVITED], ClientStatus.REFUSED);
     return { message: 'You refused. The insurance company will not see any trips' };
+  }
+
+  /** Insured for one year, starting today. */
+  async acceptOffer(driver: Viewer, { yearlyPriceEgp }: OfferDto): Promise<MessageResponseDto> {
+    const insuredFrom = egyptDay(new Date());
+    const insuredUntil = lastDayOfYear(insuredFrom);
+    const accepted = await this.clientsRepository.updateOne(
+      { driver: driver._id, status: ClientStatus.OFFERED, yearlyPriceEgp },
+      { $set: { status: ClientStatus.INSURED, insuredFrom, insuredUntil } },
+    );
+    if (!accepted) {
+      const { status } = await this.findMine(driver);
+      throw new ConflictException(
+        status === ClientStatus.OFFERED ? 'The price has changed. Please read it again' : alreadyMessage(status),
+      );
+    }
+    return { message: `You are insured until ${insuredUntil}` };
+  }
+
+  async refuseOffer(driver: Viewer): Promise<MessageResponseDto> {
+    await this.end(driver, [ClientStatus.OFFERED], ClientStatus.REFUSED);
+    return { message: 'You refused the price. The insurance company can no longer see your trips' };
   }
 
   /** For a client who accepted and changed their mind, until the insurer decides. The insurer loses access to their trips. */
@@ -110,3 +139,11 @@ export class MyInsuranceService {
 }
 
 const alreadyMessage = (status: ClientStatus) => `Not possible: your application is ${status}`;
+
+/** The last day of the year that starts on this day: "2026-12-28" → "2027-12-27". */
+function lastDayOfYear(firstDay: string): string {
+  const day = new Date(firstDay);
+  day.setUTCFullYear(day.getUTCFullYear() + 1);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}

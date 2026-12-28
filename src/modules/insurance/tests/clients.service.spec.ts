@@ -91,6 +91,21 @@ describe('ClientsService', () => {
     await expect(service.update(employee, clientId, { requiredTrips: 5 })).rejects.toMatchObject({ status: 409 });
   });
 
+  it("offers the insurer's price, also a corrected one, and declines only before an offer", async () => {
+    await service.offer(employee, clientId, { yearlyPriceEgp: 12500 });
+    expect(clients.updateOne).toHaveBeenCalledWith(
+      { _id: clientId, status: { $in: [ClientStatus.UNDER_REVIEW, ClientStatus.OFFERED] } },
+      { $set: { status: ClientStatus.OFFERED, yearlyPriceEgp: 12500, decidedBy: employee._id } },
+    );
+    await service.decline(employee, clientId, { reason: 'Too much speeding' });
+    expect(clients.updateOne).toHaveBeenLastCalledWith(
+      { _id: clientId, status: { $in: [ClientStatus.UNDER_REVIEW] } },
+      { $set: { status: ClientStatus.DECLINED, declineReason: 'Too much speeding', decidedBy: employee._id } },
+    );
+    clients.updateOne.mockResolvedValue(null);
+    await expect(service.offer(employee, clientId, { yearlyPriceEgp: 1 })).rejects.toMatchObject({ status: 409 });
+  });
+
   it('closes the account of a withdrawn client who never accepted, and keeps it for one who did', async () => {
     await service.withdraw(employee, clientId);
     expect(auth.deactivateUser).toHaveBeenCalledWith(driverId.toString(), employee._id.toString());

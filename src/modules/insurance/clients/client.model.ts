@@ -5,7 +5,10 @@ export enum ClientStatus {
   INVITED = 'invited', // registered; the client hasn't accepted or refused yet
   IN_PROGRESS = 'in_progress', // accepted; hasn't finished the required trips yet
   UNDER_REVIEW = 'under_review', // drove all the trips; the insurer decides
-  REFUSED = 'refused', // the client said no
+  DECLINED = 'declined', // the insurer said no
+  OFFERED = 'offered', // the insurer set a price; the client hasn't answered yet
+  INSURED = 'insured', // the client accepted the price
+  REFUSED = 'refused', // the client said no, to the terms or to the price
   STOPPED = 'stopped', // the client accepted, then changed their mind
   WITHDRAWN = 'withdrawn', // stopped by the insurer
 }
@@ -39,6 +42,25 @@ export class InsuranceClient {
   // When the client accepted the terms above; null = they never did
   @Prop({ type: Date, default: null })
   acceptedAt: Date | null;
+
+  // The employee who set the price or declined
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'User', default: null })
+  decidedBy: Types.ObjectId | null;
+
+  // Set by the insurer alone; null = no offer yet
+  @Prop({ type: Number, default: null })
+  yearlyPriceEgp: number | null;
+
+  // Shown to the client; null = not declined
+  @Prop({ type: String, default: null })
+  declineReason: string | null;
+
+  // First and last insured day in Egypt, "YYYY-MM-DD"; null = never insured
+  @Prop({ type: String, default: null })
+  insuredFrom: string | null;
+
+  @Prop({ type: String, default: null })
+  insuredUntil: string | null;
 
   createdAt: Date;
 }

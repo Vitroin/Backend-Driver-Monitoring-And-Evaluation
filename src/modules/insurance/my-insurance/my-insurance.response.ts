@@ -2,6 +2,6 @@ import { z } from 'zod';
 import { clientSchema } from '../clients/client.response';
 
 export const myInsuranceSchema = clientSchema
-  .pick({ car: true, requiredTrips: true, minTripKm: true, tripCounts: true, status: true, acceptedAt: true })
+  .omit({ _id: true, driver: true, createdAt: true })
   .extend({ insurer: z.string().meta({ example: 'Nile Insurance' }) });
 export type MyInsuranceDto = z.infer<typeof myInsuranceSchema>;

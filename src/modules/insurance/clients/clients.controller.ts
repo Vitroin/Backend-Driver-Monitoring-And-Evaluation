@@ -10,9 +10,13 @@ import { clientSchema, clientsPageSchema } from './client.response';
 import { ClientsService } from './clients.service';
 import {
   clientsQuerySchema,
+  declineSchema,
+  offerSchema,
   registerClientSchema,
   updateClientSchema,
   type ClientsQueryDto,
+  type DeclineDto,
+  type OfferDto,
   type RegisterClientDto,
   type UpdateClientDto,
 } from './dtos';
@@ -80,6 +84,38 @@ export class ClientsController {
   @Post(':clientId/invitation')
   resendInvitation(@CurrentUser() employee: UserDocument, @Param('clientId', ParseObjectIdPipe) clientId: Types.ObjectId) {
     return this.clientsService.resendInvitation(employee, clientId);
+  }
+
+  @ApiOperation({ summary: 'Offer our price, or correct it before the client answers' })
+  @ApiParam(CLIENT_ID)
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(clientSchema) })
+  @ApiResponse({ status: 404, description: 'Not one of our clients' })
+  @ApiResponse({ status: 409, description: 'The trips are not finished, or the application is already decided' })
+  @RequiredPermissions([Permission.DRIVERS_MANAGE])
+  @HttpCode(HttpStatus.OK)
+  @Post(':clientId/offer')
+  offer(
+    @CurrentUser() employee: UserDocument,
+    @Param('clientId', ParseObjectIdPipe) clientId: Types.ObjectId,
+    @Body({ schema: offerSchema }) dto: OfferDto,
+  ) {
+    return this.clientsService.offer(employee, clientId, dto);
+  }
+
+  @ApiOperation({ summary: 'Decide not to insure the client, with a reason they can read. This is final' })
+  @ApiParam(CLIENT_ID)
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(clientSchema) })
+  @ApiResponse({ status: 404, description: 'Not one of our clients' })
+  @ApiResponse({ status: 409, description: 'The trips are not finished, or the application is already decided' })
+  @RequiredPermissions([Permission.DRIVERS_MANAGE])
+  @HttpCode(HttpStatus.OK)
+  @Post(':clientId/decline')
+  decline(
+    @CurrentUser() employee: UserDocument,
+    @Param('clientId', ParseObjectIdPipe) clientId: Types.ObjectId,
+    @Body({ schema: declineSchema }) dto: DeclineDto,
+  ) {
+    return this.clientsService.decline(employee, clientId, dto);
   }
 
   @ApiOperation({ summary: "Stop an application. The account is closed if the client hadn't accepted yet" })

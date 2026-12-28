@@ -13,6 +13,7 @@ export type TripSummary = {
   startedAt: Date;
   distanceKm: number | null;
   durationSeconds: number | null;
+  topSpeedKmh: number | null;
   score: number | null;
 };
 
@@ -26,7 +27,7 @@ export class TripRecordingRepository extends BaseRepository<Trip> {
   findOfDrivers(driverIds: Types.ObjectId[]): Promise<TripSummary[]> {
     return this.model
       .find({ driver: { $in: driverIds } })
-      .select('driver code status startedAt distanceKm durationSeconds score')
+      .select('driver code status startedAt distanceKm durationSeconds topSpeedKmh score')
       .sort({ startedAt: -1 })
       .lean<TripSummary[]>()
       .exec();

@@ -3,6 +3,7 @@ import { UserRole } from '@common/enums';
 import type { UserDocument } from '@modules/users/user.model';
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { offerSchema, type OfferDto } from '../clients/dtos';
 import { insuranceTripSchema } from '../progress/insurance-trip.response';
 import { acceptTermsSchema, type AcceptTermsDto } from './accept-terms.dto';
 import { myInsuranceSchema } from './my-insurance.response';
@@ -62,6 +63,24 @@ export class MyInsuranceController {
   @Get('trips')
   listTrips(@CurrentUser() driver: UserDocument) {
     return this.myInsuranceService.listTrips(driver);
+  }
+
+  @ApiOperation({ summary: 'Accept the price', description: 'Send the yearlyPriceEgp that was shown. Insured for a year from today.' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'No price to answer, or it changed since I read it' })
+  @HttpCode(HttpStatus.OK)
+  @Post('offer/accept')
+  acceptOffer(@CurrentUser() driver: UserDocument, @Body({ schema: offerSchema }) dto: OfferDto) {
+    return this.myInsuranceService.acceptOffer(driver, dto);
+  }
+
+  @ApiOperation({ summary: 'Refuse the price; the insurer loses access to my trips. This is final' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'No price to answer' })
+  @HttpCode(HttpStatus.OK)
+  @Post('offer/refuse')
+  refuseOffer(@CurrentUser() driver: UserDocument) {
+    return this.myInsuranceService.refuseOffer(driver);
   }
 
   @ApiOperation({ summary: 'Stop after accepting; the insurer loses access to my trips. This is final' })

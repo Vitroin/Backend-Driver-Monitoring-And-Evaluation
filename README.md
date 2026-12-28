@@ -793,7 +793,7 @@ docker run -d --name sahi-redis -p 6379:6379 redis:8-alpine
 
 The app checks these at startup (`src/config/validations/config.validation.ts`) and refuses to start if a required one is missing.
 
-> ⚠️ `.env.example` is **out of date**. It uses `CLOUD_NAME`, `API_KEY`, `API_SECRET`, `EMAIL_USER` and `EMAIL_PASSWORD`, which the code does not read, and it lacks `OTP_SECRET`, `APP_CLIENT_URL`, `FASTAPI_URL` and `SERVICE_TOKEN`. Use the table below.
+Copy `.env.example` to `.env` and fill in real values. The table below lists every variable.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -811,9 +811,9 @@ The app checks these at startup (`src/config/validations/config.validation.ts`) 
 | `APP_CLIENT_URL` | **yes** | — | Frontend base URL, used to build activation links |
 | `FASTAPI_URL` | **yes** | — | Base URL of the FastAPI AI service |
 | `SERVICE_TOKEN` | **yes** | — | Shared secret sent to FastAPI as `X-Service-Token` |
-| `CLOUDINARY_CLOUD_NAME` | **yes** | — | Required at startup, but not used by any code yet |
-| `CLOUDINARY_API_KEY` | **yes** | — | Same as above |
-| `CLOUDINARY_API_SECRET` | **yes** | — | Same as above |
+| `CLOUDINARY_CLOUD_NAME` | **yes** | — | Cloudinary account that stores claim photos and videos |
+| `CLOUDINARY_API_KEY` | **yes** | — | Sent with each upload permit |
+| `CLOUDINARY_API_SECRET` | **yes** | — | Signs uploads and private file links; never sent to clients |
 
 A working local `.env`:
 

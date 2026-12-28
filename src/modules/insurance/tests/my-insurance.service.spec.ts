@@ -53,8 +53,23 @@ describe('MyInsuranceService', () => {
     await expect(service.accept(driver, terms)).rejects.toThrow('your application is refused');
   });
 
+  it('insures for one year, only at the price the client read', async () => {
+    vi.useFakeTimers({ now: new Date('2028-02-28T22:30:00Z') }); // 29 February in Egypt
+    await service.acceptOffer(driver, { yearlyPriceEgp: 12500 });
+    vi.useRealTimers();
+    expect(clients.updateOne).toHaveBeenCalledWith(
+      { driver: driverId, status: ClientStatus.OFFERED, yearlyPriceEgp: 12500 },
+      { $set: { status: ClientStatus.INSURED, insuredFrom: '2028-02-29', insuredUntil: '2029-02-28' } },
+    );
+
+    clients.updateOne.mockResolvedValue(null);
+    clients.findOne.mockResolvedValue(application(ClientStatus.OFFERED));
+    await expect(service.acceptOffer(driver, { yearlyPriceEgp: 9000 })).rejects.toThrow('The price has changed');
+  });
+
   it.each([
     ['refuse', [ClientStatus.INVITED], ClientStatus.REFUSED],
+    ['refuseOffer', [ClientStatus.OFFERED], ClientStatus.REFUSED],
     ['stop', [ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW], ClientStatus.STOPPED],
   ] as const)('%s only works while the application is %s', async (action, from, to) => {
     await service[action](driver);

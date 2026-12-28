@@ -2,6 +2,7 @@ import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { MailModule } from './mail/mail.module';
+import { UploadsModule } from './uploads/uploads.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule, minutes } from '@nestjs/throttler';
 
@@ -11,6 +12,7 @@ import { ThrottlerGuard, ThrottlerModule, minutes } from '@nestjs/throttler';
     MailModule,
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: minutes(1), limit: 60 }]),
+    UploadsModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },

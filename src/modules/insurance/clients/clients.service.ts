@@ -9,10 +9,10 @@ import { TransactionService } from '@shared/modules/transactions/transactions.se
 import { Types } from 'mongoose';
 import { ProgressService } from '../progress/progress.service';
 import type { TripCountsDto } from '../progress/trip-state';
-import { ClientStatus } from './client.model';
+import { ClientStatus, type InsuranceClient } from './client.model';
 import type { ClientDto, ClientsPageDto } from './client.response';
 import { ClientsRepository, type ClientRow } from './clients.repository';
-import type { ClientsQueryDto, RegisterClientDto, UpdateClientDto } from './dtos';
+import type { ClientsQueryDto, DeclineDto, OfferDto, RegisterClientDto, UpdateClientDto } from './dtos';
 
 /** An insurance company's clients. Everything is limited to the employee's own company: other clients are a 404. */
 @Injectable()
@@ -77,13 +77,33 @@ export class ClientsService {
     return this.organizationsService.resendDriverInvitation(employee.organization!, new Types.ObjectId(driver._id));
   }
 
+  /** Offers the insurer's own price, or corrects it before the client answers: they accept exactly this price. */
+  async offer(employee: Viewer, clientId: Types.ObjectId, dto: OfferDto): Promise<DataResponseDto<ClientDto>> {
+    await this.change(employee, clientId, [ClientStatus.UNDER_REVIEW, ClientStatus.OFFERED], {
+      status: ClientStatus.OFFERED,
+      yearlyPriceEgp: dto.yearlyPriceEgp,
+      decidedBy: employee._id,
+    });
+    return { message: 'Price offered to the client', data: await this.findOwn(employee, clientId) };
+  }
+
+  /** Decides not to insure the client. This is final. */
+  async decline(employee: Viewer, clientId: Types.ObjectId, { reason }: DeclineDto): Promise<DataResponseDto<ClientDto>> {
+    await this.change(employee, clientId, [ClientStatus.UNDER_REVIEW], {
+      status: ClientStatus.DECLINED,
+      declineReason: reason,
+      decidedBy: employee._id,
+    });
+    return { message: 'Client declined', data: await this.findOwn(employee, clientId) };
+  }
+
   /**
-   * Stops the application, until the insurer decides. A client who never accepted also loses the account, so the
-   * emailed link stops working; one who accepted keeps it, to see their own trips.
+   * Stops the application, until the client is insured or declined. A client who never accepted also loses the
+   * account, so the emailed link stops working; one who accepted keeps it, to see their own trips.
    */
   async withdraw(employee: Viewer, clientId: Types.ObjectId): Promise<MessageResponseDto> {
     await this.transactions.run(async () => {
-      const open = [ClientStatus.INVITED, ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW];
+      const open = [ClientStatus.INVITED, ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW, ClientStatus.OFFERED];
       const { driver, acceptedAt } = await this.change(employee, clientId, open, { status: ClientStatus.WITHDRAWN });
       if (!acceptedAt) await this.authService.deactivateUser(driver.toString(), employee._id.toString());
     });
@@ -95,7 +115,7 @@ export class ClientsService {
     employee: Viewer,
     clientId: Types.ObjectId,
     from: ClientStatus[],
-    fields: UpdateClientDto | { status: ClientStatus },
+    fields: Partial<InsuranceClient>,
   ) {
     const { status } = await this.findOwn(employee, clientId);
     // The status is part of the filter, so the client can't accept or stop while this changes
@@ -117,6 +137,7 @@ export class ClientsService {
 
 function toResponse(client: ClientRow, tripCounts: TripCountsDto): ClientDto {
   const { _id, driver, car, requiredTrips, minTripKm, status, acceptedAt, createdAt } = client;
+  const { yearlyPriceEgp, declineReason, insuredFrom, insuredUntil } = client;
   return {
     _id: _id.toString(),
     driver: driver && { _id: driver._id.toString(), name: driver.fullName, email: driver.email, status: driver.status },
@@ -126,6 +147,10 @@ function toResponse(client: ClientRow, tripCounts: TripCountsDto): ClientDto {
     tripCounts,
     status,
     acceptedAt: acceptedAt?.toISOString() ?? null,
+    yearlyPriceEgp,
+    declineReason,
+    insuredFrom,
+    insuredUntil,
     createdAt: createdAt.toISOString(),
   };
 }

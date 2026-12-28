@@ -56,6 +56,7 @@ Failure: `{ ok: false, status, message }`
 
 ## Rules
 
+- The connection must be encrypted (`wss`); see `core/websockets/secure-io.adapter.ts`.
 - A batch is identified by `{trip, sequence}` (unique index). Sending it again changes nothing.
 - Route points are written before the batch: the stored batch is the receipt.
 - A missing reading is `null`. Leaving a field out is refused.

@@ -99,3 +99,4 @@ These must stay true after every change. If a task seems to need breaking one, s
 15. **An AI failure never breaks a core feature.** The PDF is generated without recommendations when
     FastAPI fails; keep that pattern.
 16. **Queue jobs can run twice** (a retry, a crash), so running one again must give the same result.
+17. **No unencrypted sockets**, except on `localhost` (`core/websockets/secure-io.adapter.ts`).

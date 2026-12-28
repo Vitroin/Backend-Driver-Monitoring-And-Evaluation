@@ -20,6 +20,8 @@ Close the known gaps before anyone outside the team uses the API. What is alread
 - [ ] Enable CORS for the frontend origin only, and add security headers
 - [ ] Update libraries with known vulnerabilities
 - [ ] Decide access to `GET /organizations/me` explicitly
+- [x] Refuse unencrypted socket connections
+- [ ] Do the same for the REST API: port 3000 answers plain HTTP to anyone who can reach it. Expose only the proxy
 - [ ] Require at least 32 characters for `SERVICE_TOKEN`, as FastAPI does
 
 ## Rules

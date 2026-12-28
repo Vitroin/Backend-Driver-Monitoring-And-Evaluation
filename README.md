@@ -613,6 +613,7 @@ sequenceDiagram
 | Strict Zod objects reject unknown fields | most DTOs (`z.strictObject`) |
 | Invitation emails are sent only after the transaction is saved, so a link never points at an account that was rolled back | `transactions.service.ts`, `auth.service.ts` |
 | Claim files are private. An upload needs a signed permit, and a file opens only with a signed link | `uploads.service.ts` |
+| Sockets are encrypted: a connection without TLS is refused before the client sends its token. Only `localhost` may go without, for development. Behind a proxy, `X-Forwarded-Proto` must say `https` | `secure-io.adapter.ts` |
 | Email jobs are deleted from Redis once sent, so OTPs and links do not linger | `mail.constant.ts` |
 
 The known security gaps are listed in [Project status → Security](#p1--security-gaps).
@@ -896,7 +897,7 @@ The gateway uses the default namespace on the same port as the API. Connect with
 
 ```ts
 import { io } from 'socket.io-client';
-const socket = io('http://localhost:3000', { auth: { token: `Bearer ${accessToken}` } });
+const socket = io('http://localhost:3000' /* https:// anywhere else */, { auth: { token: `Bearer ${accessToken}` } });
 
 socket.emit('findAllUnreadUserNotifications', null, (response) => console.log(response));
 ```
@@ -1084,7 +1085,7 @@ Only the insurance seed creates GPS routes (made up, not on real streets). For t
 
 Unit tests sit next to the code (`*.spec.ts`), or in the module's `tests/` folder for organizations, supervision, reports, consents and insurance. They cover permissions and the driver scope, OTPs, access tokens and token cleanup, organizations (create, employees, change owner), supervision, vehicles and plates, trip planning and its safety rules, trip access, event review, evaluations, fleet figures, defects, the report data, consents, transactions and every part of insurance.
 
-On 2026-12-29 all 58 spec files passed (390 tests). Tests that need a user build one with `buildUser()` from `test/factories/user.factory.ts`.
+On 2026-12-29 all 59 spec files passed (402 tests). Tests that need a user build one with `buildUser()` from `test/factories/user.factory.ts`.
 
 On 2026-12-28 the whole API was also tested against running servers with temporary databases: every business flow, all 112 routes with every role, about 10,000 invalid requests, simultaneous requests, rate limits, email retries, the seeds, and lists with 20,000 trips. The problems found are in [What's left](#whats-left). Real email delivery, video uploads and the real AI service were not part of it.
 

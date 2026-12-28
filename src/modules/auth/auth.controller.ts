@@ -39,8 +39,11 @@ import type { UserDocument } from '@modules/users/user.model';
 
 const messageResponse = BaseResponseSchema();
 
-/** Per client IP, on routes that check a secret or send an email. Overrides the global THROTTLE_* limit. */
+/** Per account, on routes that check a secret or send an email. See AppThrottlerGuard for the limit per address. */
 const STRICT_THROTTLE = { default: { limit: 5, ttl: minutes(1) } };
+
+/** Many people behind one address renew their sessions, and a refresh token is too long to guess. */
+const REFRESH_THROTTLE = { address: { limit: 1000, ttl: minutes(1) } };
 
 @Controller('auth')
 export class AuthController {
@@ -82,6 +85,7 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Refresh token is invalid, expired or already used' })
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle(REFRESH_THROTTLE)
   @Post('refresh')
   refresh(
     @Body({ schema: refreshTokenSchema }) refreshTokenDto: RefreshTokenDto,

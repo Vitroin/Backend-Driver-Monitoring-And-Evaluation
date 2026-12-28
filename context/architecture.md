@@ -41,7 +41,7 @@ Inside a module: `controller → service → repository (extends BaseRepository)
 ## Request flow
 
 ```
-Fastify → AppThrottlerGuard (60/min per IP, sockets too) → AuthenticationGuard → RolesGuard (wrong role: 404)
+Fastify → AppThrottlerGuard (60/min per user and route, sockets too) → AuthenticationGuard → RolesGuard (wrong role: 404)
   → PermissionsGuard (missing permission: 403) → Zod validation (400)
   → Controller → Service (driver scope via AccessService: 404 outside it) → Repository → MongoDB
 ```

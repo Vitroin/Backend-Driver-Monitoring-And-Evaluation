@@ -198,7 +198,7 @@ flowchart TB
 
 1. **Fastify** receives the request. The app listens on `0.0.0.0:${PORT}`.
 2. **Global guards** run for every route:
-   - `AppThrottlerGuard` allows 60 requests per minute per client IP, and as many of each socket message. Sensitive auth routes are limited to 5 per minute with `@Throttle`.
+   - `AppThrottlerGuard` allows 60 requests per minute per user and route, and as many of each socket message. On public routes it counts per address and username, with 60 per address for all usernames together. Sensitive auth routes are limited to 5 per minute with `@Throttle`.
    - `AuthenticationGuard` checks the Bearer JWT, the Redis blocklist, the user's security stamp, that the account is active, and that no password change is pending. Routes marked `@Public()` skip it.
    - `RolesGuard` applies `@AllowedRoles([...])`. Super admins always pass. A user with the wrong role gets **404**, not 403, so the route's existence is not revealed.
    - `PermissionsGuard` (per controller, `@UseGuards(PermissionsGuard)`) applies `@RequiredPermissions([...])`. The user must hold **all** listed permissions, otherwise **403**.

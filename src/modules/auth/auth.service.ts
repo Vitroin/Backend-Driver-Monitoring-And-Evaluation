@@ -143,7 +143,8 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * Creates the user with a random unusable password and emails them a link to set their own.
+   * Creates the user with a random unusable password and emails them a link to set their own. Inside a transaction,
+   * the email is sent once everything is saved.
    * Returns the whole user, password hash included: never send it as a response.
    */
   async inviteUser(inviteUserDto: InviteUserDto): Promise<UserDocument> {
@@ -158,7 +159,7 @@ export class AuthService implements OnModuleInit {
       throw new ConflictException(`${field} already exists`);
     }
 
-    await this.sendInvitationEmail(user);
+    await this.transactions.afterCommit(() => this.sendInvitationEmail(user));
     return user;
   }
 

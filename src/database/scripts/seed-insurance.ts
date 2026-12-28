@@ -159,9 +159,9 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
       data.routePoints.push(...points.map((point, i) => ({ _id: seededId(`point:${trip.code}#${i}`), trip: trip._id, ...point })));
 
       let pointsLost = 0;
-      const eventsCount = faker.number.int(style.incidents);
-      for (let i = 0; i < eventsCount; i++) {
-        const at = faker.helpers.arrayElement(points);
+      // Each incident at a different moment of the trip
+      const moments = faker.helpers.arrayElements(points, style.incidents);
+      for (const [i, at] of moments.entries()) {
         const severity = pickSeverity();
         const pointsDeducted = pickPointsDeducted(severity);
         pointsLost += pointsDeducted;
@@ -188,7 +188,7 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
         distanceKm,
         averageSpeedKmh: roundToOneDecimal(distanceKm / (durationSeconds / 3600)),
         topSpeedKmh: Math.max(...points.map((point) => point.speedKmh)),
-        eventsCount,
+        eventsCount: moments.length,
         score: scoreFor(pointsLost),
       });
     }

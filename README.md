@@ -1,6 +1,6 @@
 # Sahi — Driver Monitoring & Evaluation System (Backend API)
 
-This is the backend of **Sahi**, a graduation project that watches drivers during a trip. It looks at what the vehicle does (harsh braking, speeding, poor lane keeping, …) and what the driver does (distraction, phone use, drowsiness, eye closure). Each trip gets a score. Drivers, driving schools and fleet companies get dashboards, an interactive trip map, event reviews and PDF reports.
+This is the backend of **Sahi**, a graduation project that watches drivers during a trip. It looks at what the vehicle does (harsh braking, speeding, poor lane keeping, …) and what the driver does (distraction, phone use, drowsiness, eye closure). Each trip gets a score. Drivers, driving schools and fleet companies get dashboards, an interactive trip map, event reviews and PDF reports. Insurance companies use agreed test trips to decide on a price for a client, and handle the claims of the clients they insure.
 
 The API is built with **NestJS 12 on Fastify**, stores data in **MongoDB**, and uses **Redis** for caching, one-time secrets and background jobs. It talks to a separate **FastAPI** AI service for coaching content.
 
@@ -40,9 +40,11 @@ The API is built with **NestJS 12 on Fastify**, stores data in **MongoDB**, and 
 | **Event review and disputes** | Staff confirm a detected event or dismiss it as a false detection, and the trip is re-scored. A driver can dispute an event once; the review answers the dispute |
 | **Fleet figures** | A fleet's totals, score trend and high-risk drivers, drivers ranked by incidents per 100 km, and the use of each vehicle |
 | **Defect reports** | Fleet drivers report a problem with a trip's vehicle; a vehicle manager closes it with an outcome and a reply |
+| **Insurance applications** | An insurer registers a client, who accepts the terms and drives a set number of trips. The insurer sees only those trips and a facts-only report, then offers a yearly price or declines. If the client accepts the price, they are insured for one year |
+| **Insurance claims** | An insured client reports an accident and can add photos or dashcam videos. Claims staff write notes, decide and can reopen a claim |
 | **Accounts** | Invitation-only onboarding (the invitation email includes the username), login, token refresh, logout, logout everywhere, password reset by email OTP, forced password change, deactivate / reactivate a user |
 
-> The backend covers **driving schools** and **fleet companies**. **Insurance companies** only have the shared basics so far (organization, employees, permissions, settings): there are no claims, policies or driver consent yet. Insurance staff are never offered `trips_view`, so they never see trips.
+> The backend covers all three businesses: **driving schools**, **fleet companies** and **insurance companies**. Trips can be recorded through the driver's phone, which receives the car's readings over Bluetooth and sends them here. What is still missing is processing them into incidents and a score, so completed trips come from the [seeds](#74-seed-data).
 
 ### Roles
 
@@ -51,13 +53,13 @@ Each user has one role. The role an owner or employee gets depends on the organi
 | Role | Belongs to | State today |
 | --- | --- | --- |
 | `super_admin` | — | Invites users, creates organizations, changes their owner, deactivates users, revokes sessions. **Passes every role check** (kept on purpose for testing; to be removed before release), but holds no permissions and has no organization, so it sees no drivers, trips or vehicles. |
-| `driver` | Driving school (trainee) or fleet company | Main user of the dashboards, map, reports and coaching. Sees only their own data. Can dispute their own events, and in a fleet report vehicle defects. |
+| `driver` | Driving school (trainee), fleet company, or insurance company (client) | Main user of the dashboards, map, reports and coaching. Sees only their own data. Can dispute their own events. In a fleet they report vehicle defects; an insurance client answers their application, starts their trips and reports claims. |
 | `driver_instructor` | Driving school (employee) | Holds the permissions the owner granted. Sees their assigned trainees, or the whole school with `drivers_view`. Reviews events and passes or fails trips with `evaluations_manage`. |
 | `school_administrator` | Driving school (owner) | Holds every permission a driving school offers: employees, trainees, instructors, vehicles, trips, evaluations and settings. |
 | `fleet_analyst` | Fleet company (employee) | The fleet's manager role: same model as an instructor, but reviews events with `incidents_manage`. Sees the fleet figures with `trips_view`. |
 | `fleet_manager` | Fleet company (owner) | Holds every permission a fleet offers. |
-| `insurance_analyst` | Insurance company (employee) | No trip access (`trips_view` is not offered to insurers). |
-| `insurance_manager` | Insurance company (owner) | Holds every permission an insurer offers; invites and manages analysts. |
+| `insurance_analyst` | Insurance company (employee) | Works with clients (`drivers_view`, `drivers_manage`) or claims (`claims_manage`), as the owner granted. Sees only the trips clients drive for the insurer. |
+| `insurance_manager` | Insurance company (owner) | Holds every permission an insurer offers: clients, prices, claims, analysts and settings. |
 
 ---
 
@@ -74,16 +76,18 @@ flowchart LR
     MDB[("MongoDB<br/>replica set")]
     RDS[("Redis")]
     SMTP["Gmail SMTP"]
-    CDN["Cloudinary<br/>event video clips"]
+    CDN["Cloudinary<br/>claim photos and videos"]
 
     WEB -->|REST + JWT| API
     WEB <-->|Socket.IO| API
-    VEH -.->|trip upload: not built yet| API
+    VEH -.->|Bluetooth: car side not built yet| WEB
+    WEB -->|trip readings, Socket.IO| API
     API -->|REST + X-Service-Token| AI
     API -->|Mongoose| MDB
     API -->|cache, OTPs, token blocklist, BullMQ| RDS
     API -->|mail worker via Nodemailer| SMTP
-    API -.->|configured, not used yet| CDN
+    API -->|signs uploads and private links| CDN
+    WEB -->|uploads claim files directly| CDN
 ```
 
 Dashed lines are parts of the design that are not built yet.
@@ -103,6 +107,7 @@ Dashed lines are parts of the design that are not built yet.
 | Auth | JWT access tokens (HS256), rotating opaque refresh tokens, argon2 password hashing |
 | Real time | Socket.IO gateway (`@nestjs/websockets`) |
 | Email | Nodemailer (Gmail) |
+| File storage | Cloudinary: private files, uploaded straight from the browser with a signed permit |
 | PDF | `pdfmake-rtl` with the Roboto and Cairo fonts (English and Arabic) |
 | Scheduling | `@nestjs/schedule` |
 | Rate limiting | `@nestjs/throttler` |
@@ -124,6 +129,7 @@ flowchart TB
     Infra --> Queue["QueueModule<br/>BullMQ connection"]
 
     Core --> Mail["MailModule<br/>queue + worker"]
+    Core --> Up["UploadsModule<br/>Cloudinary permits + links"]
     Core --> Sched[ScheduleModule]
     Core --> Thr["ThrottlerModule<br/>global guard, 60 req/min"]
     Core --> Pipe["Global validation pipe"]
@@ -131,6 +137,7 @@ flowchart TB
 
     Feat --> People["Accounts and people<br/>Auth, Users, Organizations, Supervision"]
     Feat --> Driving["Driving data<br/>Trips, Incidents, Vehicles, Defects, Fleet"]
+    Feat --> Ins["Insurance<br/>Insurance, Consents"]
     Feat --> Out["Output<br/>Reports, Notifications, FastApi"]
 ```
 
@@ -140,6 +147,8 @@ How the feature modules depend on each other (an arrow means "imports"):
 flowchart TB
     Defects["Defects<br/>vehicle problems (fleets)"]
     Fleet["Fleet<br/>company figures"]
+    Insurance["Insurance<br/>clients, prices, claims"]
+    Consents
     Reports["Reports<br/>PDF"]
     Sup["Supervision<br/>driver registry, assignments"]
     Trips["Trips<br/>dashboards, planning, map,<br/>evaluations, event review"]
@@ -160,6 +169,11 @@ flowchart TB
     Fleet --> Access
     Fleet --> Vehicles
     Fleet --> Users
+    Insurance --> Trips
+    Insurance --> Incidents
+    Insurance --> Orgs
+    Insurance --> Auth
+    Consents --> Users
     Reports --> Trips
     Reports --> Incidents
     Reports --> Fast
@@ -184,7 +198,7 @@ flowchart TB
 
 1. **Fastify** receives the request. The app listens on `0.0.0.0:${PORT}`.
 2. **Global guards** run for every route:
-   - `ThrottlerGuard` allows 60 requests per minute per client IP. Sensitive auth routes are limited to 5 per minute with `@Throttle`.
+   - `AppThrottlerGuard` allows 60 requests per minute per client IP, and as many of each socket message. Sensitive auth routes are limited to 5 per minute with `@Throttle`.
    - `AuthenticationGuard` checks the Bearer JWT, the Redis blocklist, the user's security stamp, that the account is active, and that no password change is pending. Routes marked `@Public()` skip it.
    - `RolesGuard` applies `@AllowedRoles([...])`. Super admins always pass. A user with the wrong role gets **404**, not 403, so the route's existence is not revealed.
    - `PermissionsGuard` (per controller, `@UseGuards(PermissionsGuard)`) applies `@RequiredPermissions([...])`. The user must hold **all** listed permissions, otherwise **403**.
@@ -218,13 +232,13 @@ src/
 ├── main.ts                    # bootstrap: Fastify adapter, Swagger, listen
 ├── app.module.ts              # root module
 ├── config/                    # env loading (registerAs namespaces), ConfigNames enum, Zod env schema
-├── core/                      # cross-cutting: mail queue + worker, Swagger setup, throttler, validation pipe
+├── core/                      # cross-cutting: mail queue + worker, uploads (Cloudinary), Swagger setup, throttler, validation pipe
 ├── infrastructure/            # MongoDB, Redis cache (CacheService), BullMQ connection
 ├── common/                    # decorators (@Public, @AllowedRoles, @CurrentUser, @CurrentSession),
 │                              # enums, Zod field schemas, BaseRepository, response interfaces, helpers
-├── shared/                    # TransactionService (Mongo transactions), interceptors/filters (not registered yet)
+├── shared/                    # TransactionService (Mongo transactions, work after commit), interceptors/filters (not registered yet)
 ├── database/
-│   ├── scripts/               # seed.ts, seed-organizations.ts, seed-incidents.ts, seed-super-admin.ts, link-vehicles.ts, verify-seed.ts
+│   ├── scripts/               # seed.ts, seed-organizations.ts, seed-incidents.ts, seed-insurance.ts, seed-super-admin.ts, link-vehicles.ts, verify-seed.ts
 │   └── seed/                  # seed-kit.ts (shared seed steps), integrity.ts (reference checks)
 └── modules/
     ├── access/                # permissions/ (what each type offers, role lists), scope/ (DriverScope), guards/ (PermissionsGuard,
@@ -237,11 +251,22 @@ src/
     ├── trips/                 # Trip model, driver dashboards, staff lists, event review, helpers/ (scoring, events)
     │   ├── planning/          # plan / change / cancel a trip, trip codes, safety rules (trip-safety.ts)
     │   ├── evaluations/       # pass / fail decisions
+    │   ├── recording/         # starts and stops a trip (also used by insurance/)
+    │   ├── ingestion/         # Socket.IO namespace /telemetry: the car's readings, sent by the driver's phone
     │   ├── stats/             # totals per driver, per vehicle or overall (used by fleet/)
     │   └── trip-map/          # TripRoutePoint model, route maths, map service + controller
     ├── incidents/             # Incident model (+ review and dispute), GET /incidents/overview
     ├── defects/               # Defect model, vehicle problems reported from a trip (fleets only)
     ├── fleet/                 # fleet overview, driver ranking, vehicle use (no data of its own)
+    ├── insurance/             # one folder per part, tests/
+    │   ├── clients/           # register, terms, price, decline, withdraw
+    │   ├── my-insurance/      # the client's side: accept, refuse, start a trip, answer the price
+    │   ├── progress/          # which trips count, and when a client is ready for review
+    │   ├── client-trips/      # the client's trips and maps, for the insurer
+    │   ├── client-report/     # facts from all the trips
+    │   ├── claims/            # the client's claims and evidence; the staff's notes and decisions
+    │   └── overview/          # counts per status
+    ├── consents/              # an insurer asks a driver to share scores (older design, not used by insurance/)
     ├── notifications/         # Notification model, Socket.IO gateway
     ├── reports/               # PDF generation (EN / AR), pdf/, tests/
     └── fast-api/              # proxy to the FastAPI AI service (helpers/getFetch.ts; paths in common/constant/fastApi.ts)
@@ -263,15 +288,17 @@ stateDiagram-v2
     [*] --> planned : staff plan a trip
     planned --> planned : staff change it
     planned --> [*] : staff cancel it (deleted)
-    planned --> recording : not built yet
-    recording --> uploading : not built yet
-    uploading --> processing : not built yet
+    [*] --> recording : insurance client starts a trip
+    planned --> recording : driver starts it
+    recording --> uploading : driver stops it
+    uploading --> processing : all readings arrived
     processing --> completed : not built yet
     processing --> failed : not built yet
     completed --> completed : event reviewed, re-scored
 ```
 
-- Only `planned` is reached through the API today. Completed trips come from the seeds until [trip ingestion](#p2--missing-core-features) is built.
+- The driver's phone takes a trip as far as `processing`. Nothing can finish it until [trip processing](#p2--missing-core-features) is built, so completed trips come from the seeds.
+- A driver can have only **one** trip recording at a time (unique index `one_recording_trip`).
 - `startedAt` holds the planned start while the trip is `planned`, and the actual start once recording begins.
 - `vehicleId` points at the vehicle; `vehicle` keeps its label from when the trip was planned, so renaming a vehicle does not change old reports.
 - Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
@@ -320,6 +347,7 @@ flowchart LR
 - **Visibility** (the same rule for the trip map, trip statistics, telemetry, incident analysis, evaluations, defects and event review):
   - A driver can see only their own trips.
   - Staff need the `trips_view` permission **and** the trip's driver must be in their [driver scope](#35-permissions-and-driver-scope).
+  - Insurers never use these routes. They open a client's trips under `/insurance/clients/:clientId/trips` (see [3.9](#39-insurance)), without video links.
   - The super admin has no organization, so the driver scope gives them nothing.
   - Anyone else gets the same 404 as for a missing trip, so trip ids cannot be probed.
 
@@ -331,7 +359,7 @@ flowchart LR
 - **Changing the owner** (super admin): the new owner is an existing employee or someone new, who is invited. The old owner is moved to the employee role and deactivated, all in one transaction. Sending the email of an owner who has not activated yet resends their invitation.
 - Employees invited into an organization get a role from `EMPLOYEE_ROLES`: instructor, fleet analyst or insurance analyst. A super admin can invite into any organization; an owner only into their own. The inviter chooses the employee's `permissions`, and an owner can never grant one they do not hold.
 - **Managing employees** needs `employees_manage`: list them, replace their permissions, resend an invitation. An editor can only add or remove permissions they hold themselves, and never edits their own.
-- Staff with `drivers_manage` **register drivers** in their organization (`POST /organizations/me/drivers`), optionally with an instructor (driving schools only) or managers (fleets only). They can also set a driver's license expiry date and hazardous goods qualification. Insurance companies have no driver registry.
+- Staff with `drivers_manage` **register drivers** in their organization (`POST /organizations/me/drivers`), optionally with an instructor (driving schools only) or managers (fleets only). They can also set a driver's license expiry date and hazardous goods qualification. Insurance companies have no driver registry: they register [clients](#39-insurance) instead.
 - Users are **invitation-only**. An invited user is created with a random, unusable password and status `waiting_for_activation`, and is emailed a single-use activation link (`${APP_CLIENT_URL}/activate-account?token=…`, valid for 8 hours) together with their **username**.
 - Usernames are generated from the email address: `jane.doe@mail.com` becomes `jane-doe-k3x9q` (a slug plus 5 random characters, retried if taken). **Login is by username, on purpose:** an email is unique only within one organization, so one person can own accounts in several organizations.
 - **Settings** per organization: `passThreshold` (1–100, default 75: the score that meets the standard, read live by every evaluation) and `speedLimitKmh` (5–120, default 40: copied onto trips planned from then on, unless the vehicle has its own limit). Changed with `PATCH /organizations/me/settings` (`settings_manage`).
@@ -418,6 +446,33 @@ flowchart TB
 - **Defects** are reported from a trip, so a driver can only report a vehicle they were given. A report has an `area` (brakes, tyres, lights, steering, engine, body, other) and a note, and stays open until someone with `vehicles_manage` closes it as `fixed`, `not_a_defect` or `sent_to_maintenance`. The last one also sets the vehicle's status to `maintenance`, in the same transaction.
 - Who sees defects: drivers their own, staff with `vehicles_manage` every one, other staff those of the drivers they can see.
 
+### 3.9 Insurance
+
+```mermaid
+stateDiagram-v2
+    [*] --> invited : insurer registers the client
+    invited --> in_progress : client accepts the terms
+    invited --> refused : client refuses
+    in_progress --> under_review : last required trip is valid
+    in_progress --> stopped : client stops
+    under_review --> stopped : client stops
+    under_review --> offered : insurer sets a price
+    under_review --> declined : insurer gives a reason
+    offered --> offered : insurer changes the price
+    offered --> insured : client accepts the price
+    offered --> refused : client refuses the price
+```
+
+The insurer can also **withdraw** an application at any point before it is decided for good (`invited`, `in_progress`, `under_review` or `offered` → `withdrawn`).
+
+- **Registering a client** creates a `driver` account in the insurance company, with the car, the number of trips to drive (1–100) and the shortest distance that counts. There is no deadline. The terms can change only while the client is `invited`.
+- **Accepting** sends back the terms or the price the client read. If the insurer changed them meanwhile, the answer is a 409 and the client reads them again.
+- **Trips:** the client presses Start for each trip. A trip counts when it is completed and long enough; too short, failed and unfinished trips are shown but do not count.
+- **What the insurer sees:** only the trips of the accounts it created, with the route and events but never video. Access ends when the client refuses or stops, or the application is withdrawn.
+- **The report** is ready after the last required trip. It holds facts only: distance, driving time, night trips (22:00–06:00 in Egypt), speeds, average score and events. The insurer alone decides on the yearly price in EGP.
+- **The policy** lasts one year, starting the day the client accepts the price (Egyptian calendar).
+- **Claims** come from the insured client only, for an accident inside the insured year, once per accident. Photos and videos are optional: up to 10 private files per claim, while it is open. The browser asks for a signed permit, uploads the file straight to Cloudinary, then sends back Cloudinary's signed answer. Staff notes stay inside the company; the client reads the decision and its reason. A decided claim can be reopened, and the old decision is kept as a note.
+
 ---
 
 ## 4. Data model
@@ -443,6 +498,12 @@ erDiagram
     USER ||--o{ DEFECT : "driver of the trip"
     USER |o--o{ DEFECT : closes
     ORGANIZATION ||--o{ DEFECT : contains
+    ORGANIZATION ||--o{ INSURANCE_CLIENT : insures
+    USER ||--o| INSURANCE_CLIENT : "is the client"
+    INSURANCE_CLIENT ||--o{ CLAIM : reports
+    ORGANIZATION ||--o{ CLAIM : handles
+    USER ||--o{ CONSENT : "asked for"
+    ORGANIZATION ||--o{ CONSENT : asks
     USER ||--o{ REFRESH_TOKEN : sessions
     USER ||--o{ NOTIFICATION : receives
     TRIP |o--o{ NOTIFICATION : "opens"
@@ -457,11 +518,15 @@ erDiagram
 | `organizations` | `Organization` | `name`, `organizationType`, `organizationOwner`, `settings: { passThreshold, speedLimitKmh }` | unique `{organizationType, name}`, case-insensitive. Virtuals `organizationEmployees`, `organizationDrivers` (both sorted by name). |
 | `supervisions` | `Supervision` | `organization`, `supervisor`, `driver`, `exclusive` | unique `{supervisor, driver}`; unique `{driver}` where `exclusive: true` (index `driver_exclusive_unique`) |
 | `vehicles` | `Vehicle` | `organization`, `label`, `plate`, `manufacturer`, `model`, `year`, `type`, `status`, `speedLimitKmh`, `maxLoadKg`, `hazmatApproved`, `registrationExpiresOn`, `insuranceExpiresOn` | unique `{organization, label}`, case-insensitive; unique `{organization, plate}` where there is a plate |
-| `trips` | `Trip` | `code` (e.g. `T-10001`, unique), `driver`, `organization`, `vehicle` (label), `vehicleId` (nullable), `cargo: { description, weightKg, hazardous }`, `status`, `startedAt`, `speedLimitKmh`, measurements, `score`, `decision: { result, notes, evaluator, decidedAt }`, motion signal arrays | `{driver, startedAt:-1}`, `{organization, startedAt:-1}`, `{vehicleId, startedAt:-1}`, `{driver, decision.decidedAt:-1}` where there is a decision. Virtuals `risk` and `incidents` (autopopulated). |
+| `trips` | `Trip` | `code` (e.g. `T-10001`, unique), `driver`, `organization`, `vehicle` (label), `vehicleId` (nullable), `cargo: { description, weightKg, hazardous }`, `status`, `startedAt`, `speedLimitKmh`, measurements, `score`, `decision: { result, notes, evaluator, decidedAt }`, motion signal arrays | `{driver, startedAt:-1}`, `{organization, startedAt:-1}`, `{vehicleId, startedAt:-1}`, `{driver, decision.decidedAt:-1}` where there is a decision; unique `{driver}` while recording (`one_recording_trip`). Virtuals `risk` and `incidents` (autopopulated). |
 | `counters` | `TripCounter` | `_id: "trip"`, `value` | One document: the last number used for a trip code |
 | `triproutepoints` | `TripRoutePoint` | `trip`, `recordedAt`, `latitude`, `longitude`, `speedKmh`, `speedLimitKmh`, `headingDeg` | unique `{trip, recordedAt}`. A separate collection, because a 90-minute trip at 1 Hz is about 5,400 points. |
+| `telemetrybatches` | `TelemetryBatch` | `trip`, `sequence`, `samples[]`, `detections[]`, `receivedAt` | unique `{trip, sequence}`, so a batch sent twice is stored once. Raw input for trip processing. |
 | `incidents` | `Incident` | `trip`, `driver`, `organization`, `type`, `severity` (1–3), `occurredAt`, `location`, `speedKmh`, `pointsDeducted`, `clipUrl`, `clipPublicId`, `review: { status, reviewer, comment, action, reviewedAt }`, `dispute: { comment, disputedAt, open, reply }` (nullable) | `{trip, occurredAt}`, `{driver, occurredAt:-1}`, `{organization, occurredAt:-1}` |
 | `defects` | `Defect` | `organization`, `vehicle`, `driver`, `area`, `note`, `outcome` (`null` = open), `reply`, `closedBy`, `closedAt` | `{organization, createdAt:-1}` |
+| `insuranceclients` | `InsuranceClient` | `organization`, `driver` (unique), `car`, `requiredTrips`, `minTripKm`, `status`, `acceptedAt`, `decidedBy`, `yearlyPriceEgp`, `declineReason`, `insuredFrom`, `insuredUntil` | `{organization, createdAt:-1}` |
+| `claims` | `Claim` | `organization`, `client`, `driver`, `occurredAt`, `place`, `description`, `evidence[]`, `notes[]`, `status` (`open`/`accepted`/`rejected`), `decisionReason`, `decidedBy`, `decidedAt` | `{organization, createdAt:-1}`; unique `{driver, occurredAt}` (`one_claim_per_accident`) |
+| `consents` | `Consent` | `driver`, `organization`, `requestedBy`, `status` (`pending`/`active`/`refused`/`cancelled`), `requestedAt`, `acceptedAt`, `endedAt` | unique `{driver, organization}` while `endedAt` is `null`; `{driver, requestedAt:-1}` |
 | `refreshtokens` | `RefreshToken` | `_id` = session id (`sid`), `tokenHash` (unique), `userId`, `securityStamp`, `expiresAt` | TTL index on `expiresAt`, plus a daily cleanup cron at 03:00 |
 | `notifications` | `Notification` | `recipient`, `type` (`trip_report_ready`, `high_risk_event`, `system_update`), `trip`, `incident`, `params` (values for the localized message), `readAt` | `{recipient, createdAt:-1}`, `{recipient, readAt, createdAt:-1}` |
 
@@ -544,6 +609,8 @@ sequenceDiagram
 | Missing permission → 403; nobody but the super admin can grant or remove a permission they do not hold | `permissions.guard.ts`, `organizations.service.ts` |
 | Deactivating a user rotates their security stamp and revokes every refresh token in one transaction | `auth.service.ts` |
 | Strict Zod objects reject unknown fields | most DTOs (`z.strictObject`) |
+| Invitation emails are sent only after the transaction is saved, so a link never points at an account that was rolled back | `transactions.service.ts`, `auth.service.ts` |
+| Claim files are private. An upload needs a signed permit, and a file opens only with a signed link | `uploads.service.ts` |
 | Email jobs are deleted from Redis once sent, so OTPs and links do not linger | `mail.constant.ts` |
 
 The known security gaps are listed in [Project status → Security](#p1--security-gaps).
@@ -634,6 +701,15 @@ School and fleet staff only; drivers and insurers get a 404.
 | PATCH | `/trips/:tripId` | `trips_manage` | Change a planned trip; the whole trip is checked again |
 | DELETE | `/trips/:tripId` | `trips_manage` | Cancel (delete) a planned trip |
 
+### Trip recording — `/trips`
+
+For the `driver` role, on their own trips (404 otherwise). The readings go through the [telemetry socket](#websocket-socketio--telemetry).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/trips/:tripId/start` | Start a planned trip. 409 if it isn't planned any more or another one is recording; 422 if it breaks a safety rule today |
+| POST | `/trips/:tripId/stop` | Stop recording; the trip then waits for the rest of its readings (409 if it isn't recording) |
+
 ### Event review and disputes — `/events`
 
 | Method | Path | Access | Purpose |
@@ -683,6 +759,68 @@ Fleet companies only: trainees get a 403, school staff a 404.
 | POST | `/trips/:tripId/defects` | anyone in the fleet who can see the trip | Report a problem with the trip's vehicle `{ area, note }`. 422 if the trip has no registered vehicle. |
 | GET | `/defects?open&vehicleId&page&limit` | fleet drivers and staff | Reports, newest first (see [3.8](#38-fleet-figures-and-defects-fleet-companies) for who sees which) |
 | PATCH | `/defects/:defectId` | `vehicles_manage` | Close a report `{ outcome, reply? }` (409 if already closed) |
+
+### Insurance: clients — `/insurance/clients`
+
+Insurance staff only. Reading needs `drivers_view`, changing needs `drivers_manage`.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/insurance/clients` | `drivers_manage` | Register a client `{ name, email, car, requiredTrips, minTripKm }` and email a setup link |
+| GET | `/insurance/clients?status&page&limit` | `drivers_view` | Clients, newest first, with how many trips count |
+| GET | `/insurance/clients/:clientId` | `drivers_view` | One client |
+| PATCH | `/insurance/clients/:clientId` | `drivers_manage` | Change the car or the terms while the client is `invited` (409 otherwise) |
+| POST | `/insurance/clients/:clientId/invitation` | `drivers_manage` | Resend the setup email |
+| POST | `/insurance/clients/:clientId/offer` | `drivers_manage` | Offer or change the price `{ yearlyPriceEgp }` |
+| POST | `/insurance/clients/:clientId/decline` | `drivers_manage` | Decline with a `{ reason }` the client reads |
+| POST | `/insurance/clients/:clientId/withdraw` | `drivers_manage` | Withdraw the application |
+| GET | `/insurance/clients/:clientId/trips` | `drivers_view` | The client's trips and whether each counts (403 if the client no longer shares them) |
+| GET | `/insurance/clients/:clientId/trips/:tripId?maxPoints` | `drivers_view` | One finished trip: route, events and timeline, without video |
+| GET | `/insurance/clients/:clientId/report` | `drivers_view` | Facts from all the trips that count (409 until they are all driven) |
+| GET | `/insurance/overview` | insurance staff | Clients and claims per status, and active policies. Each part is `null` without its permission |
+
+### Insurance: claims — `/insurance/claims`
+
+Every route needs `claims_manage`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/insurance/claims?status&page&limit` | Claims, newest first |
+| GET | `/insurance/claims/:claimId` | One claim with its evidence and notes |
+| POST | `/insurance/claims/:claimId/notes` | Add a note `{ text }` for claims staff |
+| POST | `/insurance/claims/:claimId/decision` | Decide `{ status: "accepted" \| "rejected", reason }` (409 if already decided) |
+| POST | `/insurance/claims/:claimId/reopen` | Reopen a decided claim with a note `{ text }` |
+
+### Insurance: the client's side — `/me/insurance`
+
+For the `driver` role. A driver without an application gets a 404, except in the claims list, which is empty.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/me/insurance` | The application: insurer, terms, progress, price, policy dates |
+| POST | `/me/insurance/accept` | Accept the terms `{ requiredTrips, minTripKm }` |
+| POST | `/me/insurance/refuse` | Refuse the terms |
+| POST | `/me/insurance/trips` | Start a trip (409 while another is recording, or when no more are needed) |
+| GET | `/me/insurance/trips` | My trips and whether each counts |
+| POST | `/me/insurance/offer/accept` | Accept the price `{ yearlyPriceEgp }` and be insured for one year |
+| POST | `/me/insurance/offer/refuse` | Refuse the price |
+| POST | `/me/insurance/stop` | Stop before the insurer has decided |
+| POST | `/me/insurance/claims` | Report an accident `{ occurredAt, place, description }` |
+| GET | `/me/insurance/claims` | My claims, with decisions |
+| POST | `/me/insurance/claims/:claimId/evidence/permit` | A signed permit to upload an `image` or `video` to Cloudinary |
+| POST | `/me/insurance/claims/:claimId/evidence` | Attach the uploaded file, with Cloudinary's signed answer |
+
+### Consents — `/consents`
+
+An older design in which a driver of another organization shares scores with an insurer. The insurance pages above do not use it.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/consents/requests` | insurance staff with `drivers_manage` | Ask the driver with this email. The answer is the same whether or not they exist |
+| GET | `/consents` | `driver` | My requests and consents |
+| POST | `/consents/:consentId/accept` | `driver` | Accept a request |
+| POST | `/consents/:consentId/refuse` | `driver` | Refuse it; the insurer can ask again after 30 days |
+| DELETE | `/consents/:consentId` | `driver` | Stop sharing |
 
 ### The driver's own dashboard — `/trips`, `/incidents`
 
@@ -769,6 +907,17 @@ socket.emit('findAllUnreadUserNotifications', null, (response) => console.log(re
 | `markAllNotificationsAsReadForUser` | — | Update result |
 | `createNotification` | `{ recipient, type, trip?, incident?, params? }` | The created notification (⚠️ callable by any client; see the roadmap) |
 
+### WebSocket (Socket.IO) — telemetry
+
+Namespace `/telemetry`, same token as above, `driver` role. Every message is acknowledged with `{ ok: true, … }` or `{ ok: false, status, message }`.
+
+| Event (client → server) | Payload | Answer |
+| --- | --- | --- |
+| `telemetry:batch` | `{ tripId, sequence, samples[], detections[] }` | `{ ok: true, sequence }`. Safe to send again |
+| `telemetry:complete` | `{ tripId, batchCount }`, after stopping the trip | `{ ok: true, complete, missing[] }`. When nothing is missing, the trip moves to `processing` |
+
+The fields are in `src/modules/trips/ingestion/dtos/`; the design is in [`context/spec/01-trip-ingestion.md`](context/spec/01-trip-ingestion.md).
+
 ---
 
 ## 7. Getting started
@@ -833,6 +982,7 @@ APP_CLIENT_URL=http://localhost:5173
 FASTAPI_URL=http://localhost:8000
 SERVICE_TOKEN=shared-secret-with-the-fastapi-service
 
+# "placeholder" is enough to start; claim photos and videos need real values
 CLOUDINARY_CLOUD_NAME=placeholder
 CLOUDINARY_API_KEY=placeholder
 CLOUDINARY_API_SECRET=placeholder
@@ -870,16 +1020,20 @@ bun run seed:fresh     # replace the previously seeded data
 bun run seed:organizations
 bun run seed:organizations:fresh
 
-# 4. Extra mock incidents on trips that already exist; recalculates each touched trip's eventsCount and score
+# 4. One insurance client in every status, with trips, routes, events and claims (run seed:organizations first)
+bun run seed:insurance
+bun run seed:insurance:fresh
+
+# 5. Extra mock incidents on trips that already exist; recalculates each touched trip's eventsCount and score
 bun run seed:incidents                                # every completed trip
 bun run seed:incidents -- --trip=T-90001              # one trip
 bun run seed:incidents -- --driver=driver1            # one driver's trips (by username)
 bun run seed:incidents -- --count=5 --seed=7          # exactly 5 per trip, repeatable
 
-# 5. One time, for trips from before vehicles existed: adds their vehicles and links them. Deletes nothing
+# 6. One time, for trips from before vehicles existed: adds their vehicles and links them. Deletes nothing
 bun run seed:link-vehicles
 
-# 6. Read-only check of every reference in the database (seeded and real data)
+# 7. Read-only check of every reference in the database (seeded and real data)
 bun run seed:verify
 ```
 
@@ -887,13 +1041,15 @@ How the seeds work (shared steps in `src/database/seed/seed-kit.ts`):
 
 - **Deterministic:** every id is derived up front from a stable key, so a run gives the same ids and data every time.
 - **All or nothing:** each seed runs in **one transaction**, and every seeded reference is checked (`integrity.ts`) before it commits. A broken reference rolls everything back. This needs MongoDB as a replica set.
-- **Safe re-runs:** without `--fresh`, a seed refuses to start when its data is already there. `--fresh` removes only seeded data (the `@sdems.dev` / `@orgs.sdems.dev` email domains and seeded trip codes `T-9xxxx`) together with everything that points at it.
+- **Safe re-runs:** without `--fresh`, a seed refuses to start when its data is already there. `--fresh` removes only seeded data (the `@sdems.dev` / `@orgs.sdems.dev` email domains and seeded trip codes `T-8xxxx` and `T-9xxxx`) together with everything that points at it.
+- **Docker:** the seeds cannot run inside the API image yet, because `@faker-js/faker` is a development dependency. Run them from your computer with `DB_URL=mongodb://localhost:27018/Sahi?directConnection=true`.
 - **Production:** seeding refuses to run when `NODE_ENV=production`, except `seed:super-admin` and the read-only `seed:verify`.
 - `seed:verify` lists each broken reference with up to 5 sample ids and exits with code 1 if any are found.
 
 Seeded accounts have the password **`Password123!`** and these usernames:
 - Demo seed: `seed-school-owner`, `seed-fleet-owner`, `instructor1`–`2`, `analyst1`–`2`, `driver1`–`8` (odd numbers are trainees, even numbers fleet drivers)
 - Organizations seed: `school-owner`, `fleet-owner`, `insurance-owner`, `school-employee1`–`2`, `fleet-employee1`–`2`, `insurance-employee1`–`2`, `school-driver1`–`4`, `fleet-driver1`–`4`
+- Insurance seed: `client-invited`, `client-driving`, `client-review`, `client-offered`, `client-declined`, `client-insured`, `client-refused`, `client-stopped`, `client-withdrawn`
 
 Supervision and permissions in the demo seed, so both kinds of driver scope can be tested:
 - Each trainee has exactly one instructor (exclusive); fleet drivers are shared out between the analysts in turn.
@@ -901,7 +1057,7 @@ Supervision and permissions in the demo seed, so both kinds of driver scope can 
 - `analyst1`: `drivers_view`, `trips_manage`, `incidents_manage` → sees every fleet driver. `analyst2`: `trips_view` → only assigned drivers.
 - The seeds also sync the `supervisions` indexes (dropping the old non-unique `driver_1` index), and `seed:verify` checks supervisions too.
 
-The seeds do **not** create GPS route points or motion signals. For seeded trips, the trip map route and the speed, acceleration and steering graphs are therefore empty. (`seed:incidents` places incidents on a trip's recorded route when it has one, otherwise near Cairo.)
+Only the insurance seed creates GPS routes (made up, not on real streets). For the other seeded trips the map route is empty, and no seed creates motion signals, so the speed, acceleration and steering graphs are always empty. (`seed:incidents` places incidents on a trip's recorded route when it has one, otherwise near Cairo.)
 
 ---
 
@@ -924,18 +1080,13 @@ The seeds do **not** create GPS route points or motion signals. For seeded trips
 
 ### Tests
 
-Unit tests sit next to the code (`*.spec.ts`), or in the module's `tests/` folder for organizations, supervision and reports. They cover permissions and the driver scope, OTPs, access tokens and token cleanup, organizations (create, employees, change owner), supervision, vehicles and plates, trip planning and its safety rules, trip access, event review, evaluations, fleet figures, defects and the report data.
+Unit tests sit next to the code (`*.spec.ts`), or in the module's `tests/` folder for organizations, supervision, reports, consents and insurance. They cover permissions and the driver scope, OTPs, access tokens and token cleanup, organizations (create, employees, change owner), supervision, vehicles and plates, trip planning and its safety rules, trip access, event review, evaluations, fleet figures, defects, the report data, consents, transactions and every part of insurance.
 
-On 2026-12-27, 27 of the 41 spec files passed (199 of 210 tests). The 14 failing files are out of date rather than signs of a broken feature:
+On 2026-12-29 all 56 spec files passed (378 tests). Tests that need a user build one with `buildUser()` from `test/factories/user.factory.ts`.
 
-| Failing spec files | Why |
-| --- | --- |
-| `authentication.guard`, `roles.guard` | They import `test/factories/user.factory`, which does not exist |
-| `token.service` | Imports old file paths |
-| `refresh-token.service` (1 test) | Its mock lacks `createSession` |
-| `fast-api` (2), `incidents` (2), `notifications` (2), `reports.controller`, `reports.service`, `organizations.controller`, `organizations.service` | Nest CLI placeholders ("should be defined") without their dependencies |
+On 2026-12-28 the whole API was also tested against running servers with temporary databases: every business flow, all 112 routes with every role, about 10,000 invalid requests, simultaneous requests, rate limits, email retries, the seeds, and lists with 20,000 trips. The problems found are in [What's left](#whats-left). Real email delivery, video uploads and the real AI service were not part of it.
 
-> `tsc --noEmit` reports errors only in four spec files (`authentication.guard`, `roles.guard`, `token.service`, `one-time-token.service`). The application code type-checks cleanly.
+> `tsc --noEmit` reports no errors.
 
 ### Docker
 
@@ -948,7 +1099,6 @@ docker compose up --build -d   # api + mongo:8 + redis:8-alpine, reads .env
 The replica set starts by itself the first time, and the API waits until MongoDB and Redis are ready. MongoDB keeps its data in the `mongo-data` volume and is on port 27018 of your computer, so it can run beside a local one.
 
 If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another port first.
-
 
 ---
 
@@ -964,7 +1114,9 @@ If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another p
 - [x] Redis `CacheService` with second-based TTLs and an atomic single-use `take()`
 - [x] BullMQ mail queue with 3 retries and exponential backoff; jobs are deleted after sending
 - [x] Global rate limiting, global validation pipe, cron scheduler
-- [x] Multi-stage Dockerfile, docker-compose, oxlint, Prettier, Vitest
+- [x] Work that waits for a transaction to be saved (`TransactionService.afterCommit`), used for invitation emails
+- [x] Private file uploads through signed Cloudinary permits
+- [x] Multi-stage Dockerfile and docker-compose with health checks, oxlint, Prettier, Vitest
 
 **Authentication and accounts**
 - [x] Invitation-only onboarding with an emailed activation link (8 h, single use)
@@ -999,6 +1151,18 @@ If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another p
 - [x] Fleet overview, driver ranking and vehicle use
 - [x] Defect reports for fleet vehicles
 
+**Trip recording**
+- [x] The driver starts and stops a planned trip; the safety rules are checked again at the start
+- [x] The car's readings arrive through the driver's phone over Socket.IO, in numbered batches that can be sent again safely
+
+**Insurance**
+- [x] Clients: register, change the terms, resend the invitation, withdraw
+- [x] Client side: accept or refuse the terms, start trips, stop
+- [x] Client trips with maps, and a facts-only report after the last required trip
+- [x] Yearly price or a reasoned decline; the client accepts or refuses; one-year policy
+- [x] Claims with optional photos and videos, staff notes, decision and reopening
+- [x] Overview with counts per status and active policies
+
 **Driver experience**
 - [x] Main dashboard: totals, last trip score difference, most significant events
 - [x] One incidents endpoint (`/incidents/overview`) for every incident widget: costliest incidents plus total and per-type counts for the same filters, in one query
@@ -1016,53 +1180,60 @@ If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another p
 - [x] Socket.IO gateway authenticated with the same JWT guard: list, unread, mark one or all as read
 
 **Data and tests**
-- [x] Deterministic, transactional seed scripts (demo data, organizations, extra incidents, super admin) with reference checks before commit, and a read-only `seed:verify`
+- [x] Deterministic, transactional seed scripts (demo data, organizations, insurance clients, extra incidents, super admin) with reference checks before commit, and a read-only `seed:verify`
 - [x] Seeds create supervisions, vehicles and employees with different permission sets, and check them before commit
-- [x] Unit tests for the access rules and every school and fleet feature (see [Tests](#tests))
-- [x] `docker-compose.yml` starts MongoDB as a replica set
+- [x] Unit tests for the access rules and every school, fleet and insurance feature (see [Tests](#tests))
+- [x] `docker-compose.yml` starts MongoDB as a replica set by itself, and the API waits for it
 
 ### What's left
 
 #### P0 — Broken or blocking
 
-- [ ] **Fix `.env.example`** so it matches the variables in [7.2](#72-environment-variables). Today, an `.env` copied from it fails startup validation.
 - [ ] **Existing data from before the latest model changes.** `gender` is now lowercase (`male` / `female`), incident `severity` is a number (1–3), and incidents now require `organization`. Older documents fail validation the next time they are saved; migrate any database that has them (`seed:fresh` fixes seeded data). Trips from before vehicles existed need `seed:link-vehicles` once. The unique index on organization names cannot be built while two organizations of the same type share a name.
-- [ ] **Make the test suite green** (fix or delete the out-of-date specs listed in [Tests](#tests)), then add a CI workflow (`.github/workflows/` is empty) that runs lint, `tsc --noEmit` and the tests.
+- [ ] **Add a CI workflow** (`.github/workflows/` is empty) that runs lint, `tsc --noEmit` and the tests.
 
 #### P1 — Security gaps
 
 - [ ] **Remove the super admin bypass in `RolesGuard` before release.** It is kept on purpose for testing today.
 - [ ] `GET /organizations/me` has no role or permission check; it is harmless (own organization only) but should be decided explicitly.
+- [ ] **Staff review comments reach the driver.** `/trips/filteredTrips`, `/drivers/me/trips` and `/trips?include=incidents` return each incident as stored, including `review.comment`, which is meant for staff only.
 - [ ] The `createNotification` socket event lets any client create notifications for any user. Notifications should only be created inside the server.
-- [ ] Revoke the whole session when a used refresh token is presented again (replay detection). The Swagger text says this happens, but the code only rejects the token.
-- [ ] Send invitation emails **after** the transaction commits. Today `createOrganization` and `changeOwner` queue the email inside the transaction. If the transaction aborts or retries, the invitee gets a link to an account that does not exist, or several emails.
+- [ ] `POST /auth/invite` accepts an organization that does not exist, a role that does not fit the organization type, and a second super admin.
+- [ ] The count of wrong OTP guesses is not atomic: many guesses at the same moment do not lock the code. The 5/min limit per IP reduces the risk.
+- [ ] `POST /insurance/clients/:clientId/invitation` sends an email but lacks the 5/min limit of the other two resend routes.
+- [ ] Update the libraries with known vulnerabilities (`npm audit`), among them Mongoose, Zod and Nodemailer.
+- [ ] Revoke the whole session when a used refresh token is presented again (replay detection). Today only the token is rejected.
 - [ ] Enable CORS for the frontend origin (`app.enableCors`). No CORS is configured yet.
 
 #### P2 — Missing core features
 
-- [ ] **Trip ingestion.** Agreed design: the driver starts the trip from the web app, which gets a token for that trip only and passes it to the in-vehicle unit (Raspberry Pi 4). The unit saves to its SD card first, then uploads readings and clips straight to the API, which takes the driver from the token. Starting a trip must run the same safety rules as planning it. The unique `{trip, recordedAt}` index already prevents duplicate GPS points.
+- [ ] **Trip ingestion, the rest.** The car's own Bluetooth software, and closing trips whose phone never came back (they stay `uploading`).
 - [ ] **Trip processing.** Run the AI model on the uploaded data, create the incidents, compute `durationSeconds`, `distanceKm`, average and top speed, `eventsCount` and `score`, and move the trip to `completed` or `failed` (event review already re-scores, using the same rule).
 - [ ] **Use the SRS §8.4 long-term score.** `longTermScore()` exists but the endpoints use a plain average.
 - [ ] **Notification events.** Emit `TRIP_COMPLETED_EVENT` (declared in `trip-events.ts` but never emitted or listened to) and create `trip_report_ready` and `high_risk_event` notifications for the driver and their instructor.
 - [ ] **Real-time push.** Join each socket to a per-user room and `emit` new notifications. The gateway only answers requests today.
-- [ ] **Cloudinary event clips.** Add the SDK, upload clips, store `clipUrl` and `clipPublicId`, and add a scheduled job that deletes clips after 90 days. The config is required at startup but no code uses it.
+- [ ] **Event video clips.** Upload clips (claim files already use Cloudinary), store `clipUrl` and `clipPublicId`, and add a scheduled job that deletes clips after 90 days.
 - [ ] **Account deletion.** A request is recorded, but no admin endpoint or scheduled job deletes the account and its data.
-- [ ] **Insurance features.** Driver consent first, then assessments, policies and claims. `claims_manage` can be granted but has no endpoints.
+- [ ] **Insurance extras:** an AI suggestion to help the insurer decide, notifications or emails about offers and decisions, cancelling or renewing a policy, and removing uploaded files that were never attached to a claim.
+- [ ] **Create the first super admin in Docker.** `seed:super-admin` fails inside the API image because the shared seed code needs `@faker-js/faker`, a development dependency.
 - [ ] **Fleet features that need real trips:** driving-hour limits, ending a trip automatically when parked, unplanned drives and live alerts.
 - [ ] Paginate `getAllUsers` and `getAllOrganizations`.
 - [ ] `/auth/login` and `/auth/me` return the role but not the user's permissions or organization, so a client cannot tell from them which actions an employee may use.
 - [ ] An endpoint to change the user's `language`. It is stored and used by the in-vehicle unit's voice prompts, but nothing can update it.
-- [ ] **Privacy and data sharing between organizations.** The consent module was removed; only the unused `ConsentScope` enum is left.
+- [ ] **Consents.** The `/consents` routes work, but nothing uses an accepted consent. Connect the module to a feature or remove it. The `ConsentScope` enum is unused.
 - [ ] **FastAPI coaching with context.** Send the driver or trip to `/coach/*`. FastAPI's `/coach/recommendations` is still a placeholder, so the PDF shows "No recommendations available".
-- [ ] Seed GPS route points and motion signals so the trip map and graphs show data in development.
+- [ ] Seed GPS routes for schools and fleets, and motion signals for every trip, so the maps and graphs show data in development.
 
 #### Tech debt and cleanup
 
-- [ ] Use one response shape everywhere: `{ message, data }`. Organization and user routes return `{ success, data }`, `/users/me/organizations` returns a raw value, and `progressDetails` nests a `{ message, data }` inside `data` and returns raw aggregate arrays.
+- [ ] Use one response shape everywhere: `{ message, data }`. Organization and user routes return `{ success, data }`, and `/users/me/organizations` returns a raw value.
 - [ ] `/trips/incidentAnalysis/:tripId` overlaps with `/incidents/overview?tripId=` (`data.byType`). Keep one.
 - [ ] Use REST-style route names. Mixed styles today: `/getAllUsers`, `/createOrganization`, `/filteredTrips`, `/tripStatistics/:id`, `/change/full-name` next to `/totals`, `/me/drivers` and `/:tripId/map`.
 - [ ] `EvaluationsService` injects the `Trip` and `Organization` models directly instead of going through repositories, and `SupervisionRepository` is provided by both `AccessModule` and `SupervisionModule`.
-- [ ] `AuthService.inviteUser()` returns only a message, so its callers look the new user up again by email. Return the user instead.
+- [ ] Trip lists that include or filter by incidents join before they page, so they take 4–5 seconds with 20,000 trips. Page first where possible.
+- [ ] Make Swagger match the real responses: several routes miss the `{ message, data }` wrapper or a response body, and nullable enums do not list `null`.
+- [ ] Compare ids without case when registering a driver: a supervisor id in capital letters is refused with a 422.
+- [ ] Answer 503 instead of 500 on `/fast-api/*` when the AI service is down.
 - [ ] Remove the query schemas that no controller uses (`telemetryQuerySchema`, `driverStatsQuerySchema`, `scoreHistoryQuerySchema` in `trips-query.dto.ts`).
 - [ ] Move the motion signals (`tripSpeeds`, `tripAccelerations`, `steeringWheelAngle`) to their own collection, as was done for route points. Their sub-classes also lack `@Prop` decorators. `tripSpeedLimits` duplicates `speedLimitKmh`.
 - [ ] Remove unused dependencies left from the Express setup (`@nestjs/platform-express`, `@types/express`, `bcrypt`), or start using them.

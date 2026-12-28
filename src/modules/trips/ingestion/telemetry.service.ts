@@ -2,6 +2,7 @@ import { TripStatus } from '@common/enums';
 import type { Viewer } from '@modules/access';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { TripProcessingQueue } from '../processing/trip-processing.queue';
 import { TripRecordingRepository } from '../recording/trip-recording.repository';
 import type { TripRoutePoint } from '../trip-map/trip-route-point.model';
 import { TripRouteRepository } from '../trip-map/trip-route.repository';
@@ -18,6 +19,7 @@ export class TelemetryService {
     private readonly batchRepository: TelemetryBatchRepository,
     private readonly tripRecordingRepository: TripRecordingRepository,
     private readonly tripRouteRepository: TripRouteRepository,
+    private readonly tripProcessingQueue: TripProcessingQueue,
   ) {}
 
   /** Safe to call again with the same batch, which the phone does when it didn't get the answer. */
@@ -46,7 +48,11 @@ export class TelemetryService {
     if (status === TripStatus.PLANNED || status === TripStatus.RECORDING) {
       throw new ConflictException('Stop the trip first');
     }
-    if (status !== TripStatus.UPLOADING) return { complete: true, missing: [] };
+    if (status !== TripStatus.UPLOADING) {
+      // The phone asks again when it got no answer, maybe because the trip was saved but not queued
+      if (status === TripStatus.PROCESSING) await this.tripProcessingQueue.add(tripId);
+      return { complete: true, missing: [] };
+    }
 
     const stored = new Set(await this.batchRepository.findSequences(trip));
     const missing: number[] = [];
@@ -59,6 +65,7 @@ export class TelemetryService {
       { _id: trip, status: TripStatus.UPLOADING },
       { $set: { status: TripStatus.PROCESSING } },
     );
+    await this.tripProcessingQueue.add(tripId);
     return { complete: true, missing: [] };
   }
 

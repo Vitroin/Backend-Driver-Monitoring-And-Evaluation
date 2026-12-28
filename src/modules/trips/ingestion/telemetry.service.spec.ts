@@ -33,7 +33,8 @@ describe('TelemetryService', () => {
   const batches = { saveOnce: vi.fn(), findSequences: vi.fn(), exists: vi.fn() };
   const trips = { findOne: vi.fn(), updateOne: vi.fn() };
   const routes = { addPoints: vi.fn() };
-  const service = new TelemetryService(batches as never, trips as never, routes as never);
+  const queue = { add: vi.fn() };
+  const service = new TelemetryService(batches as never, trips as never, routes as never, queue as never);
   const batch = { tripId, sequence: 3, samples: [sample()], detections: [] };
 
   beforeEach(() => {
@@ -76,6 +77,7 @@ describe('TelemetryService', () => {
       missing: [1, 3],
     });
     expect(trips.updateOne).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('moves the trip to processing when nothing is missing', async () => {
@@ -83,6 +85,20 @@ describe('TelemetryService', () => {
     batches.findSequences.mockResolvedValue([0, 1]);
     await expect(service.complete(driver, { tripId, batchCount: 2 })).resolves.toEqual({ complete: true, missing: [] });
     expect(trips.updateOne.mock.calls[0][1]).toEqual({ $set: { status: TripStatus.PROCESSING } });
+    expect(queue.add).toHaveBeenCalledWith(tripId);
+    expect(trips.updateOne).toHaveBeenCalledBefore(queue.add);
+  });
+
+  it('queues the trip again when the phone asks again', async () => {
+    trips.findOne.mockResolvedValue({ status: TripStatus.PROCESSING });
+    await expect(service.complete(driver, { tripId, batchCount: 2 })).resolves.toEqual({ complete: true, missing: [] });
+    expect(queue.add).toHaveBeenCalledWith(tripId);
+  });
+
+  it('leaves a finished trip alone', async () => {
+    trips.findOne.mockResolvedValue({ status: TripStatus.COMPLETED });
+    await service.complete(driver, { tripId, batchCount: 2 });
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('refuses to complete a trip that is still recording', async () => {

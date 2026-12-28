@@ -41,6 +41,12 @@ export type ClaimDto = z.infer<typeof claimSchema>;
 export const claimsPageSchema = z.object({ claims: z.array(claimSchema), pagination: paginationSchema });
 export type ClaimsPageDto = z.infer<typeof claimsPageSchema>;
 
+export const claimCountsSchema = z.object({
+  total: z.number().int().meta({ example: 9 }),
+  byStatus: z.record(z.enum(ClaimStatus), z.number().int()).meta({ description: 'open = waiting for our decision' }),
+});
+export type ClaimCountsDto = z.infer<typeof claimCountsSchema>;
+
 //
 export function toClaimForClient(
   claim: Omit<Claim, 'driver' | 'client' | 'notes'> & { _id: unknown },

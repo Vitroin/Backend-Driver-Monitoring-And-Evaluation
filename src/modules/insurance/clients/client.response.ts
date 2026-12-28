@@ -31,3 +31,15 @@ export type ClientDto = z.infer<typeof clientSchema>;
 
 export const clientsPageSchema = z.object({ clients: z.array(clientSchema), pagination: paginationSchema });
 export type ClientsPageDto = z.infer<typeof clientsPageSchema>;
+
+export const clientCountsSchema = z.object({
+  total: z.number().int().meta({ example: 42 }),
+  byStatus: z
+    .record(z.enum(ClientStatus), z.number().int())
+    .meta({ description: 'under_review = waiting for our decision' }),
+  activePolicies: z
+    .number()
+    .int()
+    .meta({ description: 'Insured today; policies whose year has ended are left out', example: 17 }),
+});
+export type ClientCountsDto = z.infer<typeof clientCountsSchema>;

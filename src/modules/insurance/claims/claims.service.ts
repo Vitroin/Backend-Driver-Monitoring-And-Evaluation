@@ -4,8 +4,9 @@ import type { Viewer } from '@modules/access';
 import { requireOrganization } from '@modules/organizations/require-organization';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types, type UpdateQuery } from 'mongoose';
+import { toStatusCounts } from '../status-counts';
 import { ClaimStatus, type Claim } from './claim.model';
-import { type ClaimDto, type ClaimsPageDto, toClaimForStaff } from './claim.response';
+import { type ClaimCountsDto, type ClaimDto, type ClaimsPageDto, toClaimForStaff } from './claim.response';
 import { ClaimsRepository, type ClaimRow } from './claims.repository';
 import type { ClaimNoteDto, ClaimsQueryDto, DecideClaimDto } from './dtos';
 
@@ -36,6 +37,12 @@ export class ClaimsService {
 
   async get(employee: Viewer, claimId: Types.ObjectId): Promise<DataResponseDto<ClaimDto>> {
     return { message: 'Claim', data: toClaimForStaff(await this.findOwn(employee, claimId), this.uploads) };
+  }
+
+  /** For the overview: how many claims the company has, by status. */
+  async count(employee: Viewer): Promise<ClaimCountsDto> {
+    const organization = requireOrganization(employee.organization);
+    return toStatusCounts(ClaimStatus, await this.claimsRepository.countByStatus(organization));
   }
 
   /** Allowed at any time, also after the decision. */

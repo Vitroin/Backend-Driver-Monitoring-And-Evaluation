@@ -14,6 +14,10 @@
  *   trips.vehicleId               → vehicles: a vehicle of the trip's organization (null for older trips)
  *   vehicles.organization         → organizations
  *   defects.vehicle / .driver     → vehicles / users: of the defect's organization
+ *   insuranceclients.driver       → users: a driver of the client's insurance company; each such driver has one client
+ *   insuranceclients.decidedBy    → users of that company; the price, reason and dates fit the client's status
+ *   claims.client / .driver       → insuranceclients / users: the client's own account and company
+ *   claims.decidedBy, notes.author → users of the claim's company
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
  *   incidents.organization        → organizations: the trip's organization
  *   incidents.severity            1, 2 or 3
@@ -28,6 +32,8 @@ import type { Model, PipelineStage, Types } from 'mongoose';
 import { IncidentSeverity, ReviewStatus, TripStatus, UserRole } from '@common/enums';
 import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
 import { PERMISSIONS_OFFERED } from '@modules/access/permissions';
+import { ClaimStatus } from '@modules/insurance/claims/claim.model';
+import { ClientStatus } from '@modules/insurance/clients/client.model';
 import type { SeedModels, SeedScope } from './seed-kit';
 
 export interface IntegrityProblem {
@@ -65,6 +71,7 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     incidents: models.incident.collection.collectionName,
     supervisions: models.supervision.collection.collectionName,
     vehicles: models.vehicle.collection.collectionName,
+    insuranceClients: models.insuranceClient.collection.collectionName,
   };
   // With a scope, start from the scope's records only
   const only = (field: string, ids: (s: SeedScope) => Types.ObjectId[]): PipelineStage[] =>
@@ -290,6 +297,9 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       ],
     },
 
+    // ---------------- insurance ----------------
+    ...insuranceChecks(models, collections, scope),
+
     // ---------------- trips ----------------
     {
       check: "trips.vehicleId → a vehicle of the trip's organization",
@@ -482,6 +492,136 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     problems.push({ check, level, count: samples.length, samples: samples.slice(0, 5) });
   }
   return problems;
+}
+
+function insuranceChecks(
+  models: SeedModels,
+  collections: { users: string; organizations: string; insuranceClients: string },
+  scope?: SeedScope,
+): Check[] {
+  const start: PipelineStage[] = scope
+    ? [{ $match: { $or: [{ organization: { $in: scope.organizations } }, { driver: { $in: scope.users } }] } }]
+    : [];
+  const { INVITED, DECLINED, OFFERED, INSURED, IN_PROGRESS, UNDER_REVIEW, STOPPED } = ClientStatus;
+  return [
+    {
+      check: "insuranceclients.driver → a driver of the client's insurance company",
+      level: 'error',
+      model: models.insuranceClient,
+      pipeline: [
+        ...start,
+        ...lookupOne(collections.users, 'driver', 'd'),
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        {
+          $match: {
+            $or: [
+              { d: null },
+              { 'd.role': { $ne: UserRole.DRIVER } },
+              { 'org.organizationType': { $ne: OrganizationTypes.INSURANCE_COMPANY } }, // also when it doesn't exist
+              { $expr: { $ne: ['$d.organization', '$organization'] } },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      check: 'driver of an insurance company without a client record',
+      level: 'error',
+      model: models.user,
+      pipeline: [
+        { $match: { role: UserRole.DRIVER, ...(scope && { _id: { $in: scope.users } }) } },
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        { $match: { 'org.organizationType': OrganizationTypes.INSURANCE_COMPANY } },
+        { $lookup: { from: collections.insuranceClients, localField: '_id', foreignField: 'driver', as: 'client' } },
+        { $match: { client: { $size: 0 } } },
+      ],
+    },
+    {
+      check: "insurance client's status does not fit its other fields",
+      level: 'error',
+      model: models.insuranceClient,
+      pipeline: [
+        ...start,
+        {
+          $match: {
+            $or: [
+              { status: INVITED, acceptedAt: { $ne: null } },
+              { status: { $in: [IN_PROGRESS, UNDER_REVIEW, DECLINED, OFFERED, INSURED, STOPPED] }, acceptedAt: null },
+              { status: { $in: [OFFERED, INSURED] }, yearlyPriceEgp: null },
+              { status: { $in: [DECLINED, OFFERED, INSURED] }, decidedBy: null },
+              { status: DECLINED, declineReason: null },
+              { status: INSURED, $or: [{ insuredFrom: null }, { insuredUntil: null }] },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      check: "insuranceclients.decidedBy → users of the client's insurance company",
+      level: 'error',
+      model: models.insuranceClient,
+      pipeline: [
+        ...start,
+        { $match: { decidedBy: { $ne: null } } },
+        ...lookupOne(collections.users, 'decidedBy', 'u'),
+        { $match: { $or: [{ u: null }, { $expr: { $ne: ['$u.organization', '$organization'] } }] } },
+      ],
+    },
+    {
+      check: "claims.client / .driver → the client's own account and company",
+      level: 'error',
+      model: models.claim,
+      pipeline: [
+        ...start,
+        ...lookupOne(collections.insuranceClients, 'client', 'c'),
+        {
+          $match: {
+            $or: [
+              { c: null },
+              { $expr: { $ne: ['$c.driver', '$driver'] } },
+              { $expr: { $ne: ['$c.organization', '$organization'] } },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      check: "decided claim without a reason, date or an employee of its company, or an open claim with one",
+      level: 'error',
+      model: models.claim,
+      pipeline: [
+        ...start,
+        ...lookupOne(collections.users, 'decidedBy', 'u'),
+        {
+          $match: {
+            $or: [
+              { status: ClaimStatus.OPEN, $or: [{ decidedBy: { $ne: null } }, { decisionReason: { $ne: null } }] },
+              {
+                status: { $ne: ClaimStatus.OPEN },
+                $or: [
+                  { u: null },
+                  { decisionReason: null },
+                  { decidedAt: null },
+                  { $expr: { $ne: ['$u.organization', '$organization'] } },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      check: "claims.notes.author → users of the claim's company",
+      level: 'error',
+      model: models.claim,
+      pipeline: [
+        ...start,
+        { $unwind: '$notes' },
+        ...lookupOne(collections.users, 'notes.author', 'u'),
+        { $match: { $or: [{ u: null }, { $expr: { $ne: ['$u.organization', '$organization'] } }] } },
+      ],
+    },
+  ];
 }
 
 function notificationChecks(

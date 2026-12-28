@@ -19,13 +19,19 @@ describe('ClaimsService', () => {
     createdAt: new Date(),
   };
 
-  const claims = { findOneWithNames: vi.fn(), updateOne: vi.fn() };
+  const claims = { findOneWithNames: vi.fn(), updateOne: vi.fn(), countByStatus: vi.fn() };
   const service = new ClaimsService(claims as never, { createLink: () => 'https://link' } as never);
 
   beforeEach(() => {
     vi.resetAllMocks();
     claims.findOneWithNames.mockResolvedValue(claim);
     claims.updateOne.mockResolvedValue(claim);
+  });
+
+  it('counts the claims of every status, with zeros', async () => {
+    claims.countByStatus.mockResolvedValue(new Map([[ClaimStatus.OPEN, 4]]));
+    expect(await service.count(employee)).toEqual({ total: 4, byStatus: { open: 4, accepted: 0, rejected: 0 } });
+    expect(claims.countByStatus).toHaveBeenCalledWith(organization);
   });
 
   it('decides an open claim once', async () => {

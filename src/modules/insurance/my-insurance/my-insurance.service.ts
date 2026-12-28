@@ -141,7 +141,7 @@ export class MyInsuranceService {
 const alreadyMessage = (status: ClientStatus) => `Not possible: your application is ${status}`;
 
 /** The last day of the year that starts on this day: "2026-12-28" → "2027-12-27". */
-function lastDayOfYear(firstDay: string): string {
+export function lastDayOfYear(firstDay: string): string {
   const day = new Date(firstDay);
   day.setUTCFullYear(day.getUTCFullYear() + 1);
   day.setUTCDate(day.getUTCDate() - 1);

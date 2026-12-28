@@ -21,6 +21,8 @@ import { ClientsRepository } from './clients/clients.repository';
 import { ClientsService } from './clients/clients.service';
 import { MyInsuranceController } from './my-insurance/my-insurance.controller';
 import { MyInsuranceService } from './my-insurance/my-insurance.service';
+import { OverviewController } from './overview/overview.controller';
+import { OverviewService } from './overview/overview.service';
 import { ProgressService } from './progress/progress.service';
 
 @Module({
@@ -42,6 +44,7 @@ import { ProgressService } from './progress/progress.service';
     MyInsuranceController,
     ClaimsController,
     MyClaimsController,
+    OverviewController,
   ],
   providers: [
     ClientsService,
@@ -53,6 +56,7 @@ import { ProgressService } from './progress/progress.service';
     ClaimsService,
     ClaimsRepository,
     MyClaimsService,
+    OverviewService,
   ],
 })
 export class InsuranceModule {}

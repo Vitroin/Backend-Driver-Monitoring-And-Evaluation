@@ -1,5 +1,6 @@
 import type { DataResponseDto, MessageResponseDto } from '@common';
 import { UserRole } from '@common/enums';
+import { egyptDay } from '@common/types';
 import type { Viewer } from '@modules/access';
 import { AuthService } from '@modules/auth/auth.service';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
@@ -9,8 +10,9 @@ import { TransactionService } from '@shared/modules/transactions/transactions.se
 import { Types } from 'mongoose';
 import { ProgressService } from '../progress/progress.service';
 import type { TripCountsDto } from '../progress/trip-state';
+import { toStatusCounts } from '../status-counts';
 import { ClientStatus, type InsuranceClient } from './client.model';
-import type { ClientDto, ClientsPageDto } from './client.response';
+import type { ClientCountsDto, ClientDto, ClientsPageDto } from './client.response';
 import { ClientsRepository, type ClientRow } from './clients.repository';
 import type { ClientsQueryDto, DeclineDto, OfferDto, RegisterClientDto, UpdateClientDto } from './dtos';
 
@@ -62,6 +64,18 @@ export class ClientsService {
 
   async get(employee: Viewer, clientId: Types.ObjectId): Promise<DataResponseDto<ClientDto>> {
     return { message: 'Client', data: await this.findOwn(employee, clientId) };
+  }
+
+  /** For the overview: how many clients the company has, by status. */
+  async count(employee: Viewer): Promise<ClientCountsDto> {
+    const organization = requireOrganization(employee.organization);
+    await this.progressService.moveFinishedToReview({ organization });
+    const today = egyptDay(new Date());
+    const [counts, activePolicies] = await Promise.all([
+      this.clientsRepository.countByStatus(organization),
+      this.clientsRepository.count({ organization, status: ClientStatus.INSURED, insuredUntil: { $gte: today } }),
+    ]);
+    return { ...toStatusCounts(ClientStatus, counts), activePolicies };
   }
 
   /** Corrects the car or the trips asked for. Only before the client answers: they accept exactly these terms. */

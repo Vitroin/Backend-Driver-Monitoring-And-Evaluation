@@ -37,6 +37,17 @@ export class ClientsRepository extends BaseRepository<InsuranceClient> {
       .exec();
   }
 
+  /** How many of the company's clients have each status. Statuses nobody has are missing. */
+  async countByStatus(organization: Types.ObjectId): Promise<Map<ClientStatus, number>> {
+    const rows = await this.model
+      .aggregate<{ _id: ClientStatus; count: number }>([
+        { $match: { organization } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ])
+      .exec();
+    return new Map(rows.map(({ _id, count }) => [_id, count]));
+  }
+
   async markUnderReview(ids: Types.ObjectId[]): Promise<void> {
     // "Still in progress" is part of the filter, so a client who just stopped isn't moved
     await this.model

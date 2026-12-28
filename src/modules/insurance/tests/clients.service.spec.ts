@@ -23,6 +23,7 @@ describe('ClientsService', () => {
     findWithAccount: vi.fn(),
     findOneWithAccount: vi.fn(),
     count: vi.fn(),
+    countByStatus: vi.fn(),
     updateOne: vi.fn(),
   };
   const auth = { inviteUser: vi.fn(), deactivateUser: vi.fn() };
@@ -79,6 +80,14 @@ describe('ClientsService', () => {
     const { data } = await service.list(employee, { page: 1, limit: 20 });
     expect(progress.moveFinishedToReview).toHaveBeenCalledWith({ organization });
     expect(data.clients[0]).toMatchObject({ requiredTrips: 10, tripCounts: { valid: 4, tooShort: 1 } });
+  });
+
+  it('counts the clients of every status, with zeros, and the policies still active', async () => {
+    clients.countByStatus.mockResolvedValue(new Map([[ClientStatus.INSURED, 3], [ClientStatus.UNDER_REVIEW, 1]]));
+    clients.count.mockResolvedValue(2);
+    const counts = await service.count(employee);
+    expect(progress.moveFinishedToReview).toHaveBeenCalledWith({ organization });
+    expect(counts).toMatchObject({ total: 4, activePolicies: 2, byStatus: { insured: 3, under_review: 1, declined: 0 } });
   });
 
   it('only changes the terms while the client is invited', async () => {

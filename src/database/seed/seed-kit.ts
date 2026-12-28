@@ -1,6 +1,6 @@
 /**
- * Shared building blocks for the database seeds (seed.ts, seed-organizations.ts, seed-incidents.ts,
- * seed-super-admin.ts) and the integrity check (verify-seed.ts).
+ * Shared building blocks for the database seeds (seed.ts, seed-organizations.ts, seed-insurance.ts,
+ * seed-incidents.ts, seed-super-admin.ts) and the integrity check (verify-seed.ts).
  *
  * Every seed goes through the same steps, so the data it leaves behind is always fully connected:
  *   1. Every id is worked out up front from a stable key (seededId), before anything is written.
@@ -29,6 +29,8 @@ import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Vehicle } from '@modules/vehicles/vehicle.model';
 import { Defect } from '@modules/defects/defect.model';
+import { Claim } from '@modules/insurance/claims/claim.model';
+import { InsuranceClient } from '@modules/insurance/clients/client.model';
 import { Notification } from '@modules/notifications/notifications.model';
 import { RefreshToken } from '@modules/auth/token/refresh/token.model';
 import { Supervision } from '@modules/supervision/supervision.model';
@@ -50,6 +52,8 @@ export interface SeedModels {
   supervision: Model<Supervision>;
   vehicle: Model<Vehicle>;
   defect: Model<Defect>;
+  insuranceClient: Model<InsuranceClient>;
+  claim: Model<Claim>;
 }
 
 export interface SeedContext {
@@ -75,6 +79,8 @@ export async function bootstrap({ allowProduction = false } = {}): Promise<SeedC
     supervision: app.get(getModelToken(Supervision.name)),
     vehicle: app.get(getModelToken(Vehicle.name)),
     defect: app.get(getModelToken(Defect.name)),
+    insuranceClient: app.get(getModelToken(InsuranceClient.name)),
+    claim: app.get(getModelToken(Claim.name)),
   };
 
   // Collections and indexes have to exist before a transaction starts: creating them inside one
@@ -413,6 +419,7 @@ export async function syncSeedIndexes(models: SeedModels) {
  */
 export async function deleteSeeded(models: SeedModels, scope: SeedScope) {
   const { users, organizations, trips, incidents } = scope;
+  const insured = { $or: [{ organization: { $in: organizations } }, { driver: { $in: users } }] };
   const removed = {
     notifications: (
       await models.notification.deleteMany({
@@ -422,6 +429,8 @@ export async function deleteSeeded(models: SeedModels, scope: SeedScope) {
     incidents: (await models.incident.deleteMany({ _id: { $in: incidents } })).deletedCount,
     routePoints: (await models.routePoint.deleteMany({ trip: { $in: trips } })).deletedCount,
     trips: (await models.trip.deleteMany({ _id: { $in: trips } })).deletedCount,
+    claims: (await models.claim.deleteMany(insured)).deletedCount,
+    insuranceClients: (await models.insuranceClient.deleteMany(insured)).deletedCount,
     defects: (await models.defect.deleteMany({ organization: { $in: organizations } })).deletedCount,
     vehicles: (await models.vehicle.deleteMany({ organization: { $in: organizations } })).deletedCount,
     refreshTokens: (await models.refreshToken.deleteMany({ userId: { $in: users } })).deletedCount,

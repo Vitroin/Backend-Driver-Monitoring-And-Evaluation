@@ -2,7 +2,7 @@ import { BaseRepository } from '@common/repositories';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
-import { Claim, ClaimNote } from './claim.model';
+import { Claim, ClaimNote, ClaimStatus } from './claim.model';
 
 type Person = { _id: Types.ObjectId; fullName: string; email: string };
 
@@ -35,6 +35,17 @@ export class ClaimsRepository extends BaseRepository<Claim> {
   /** One claim with its names; null if none matches. */
   findOneWithNames(filter: QueryFilter<Claim>): Promise<ClaimRow | null> {
     return this.model.findOne(filter).populate(NAMES).lean<ClaimRow>().exec();
+  }
+
+  /** How many of the company's claims have each status. Statuses nobody has are missing. */
+  async countByStatus(organization: Types.ObjectId): Promise<Map<ClaimStatus, number>> {
+    const rows = await this.model
+      .aggregate<{ _id: ClaimStatus; count: number }>([
+        { $match: { organization } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ])
+      .exec();
+    return new Map(rows.map(({ _id, count }) => [_id, count]));
   }
 }
 

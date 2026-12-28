@@ -30,6 +30,17 @@ export class TripRouteRepository extends BaseRepository<TripRoutePoint> {
       .cursor();
   }
 
+  /** Adds GPS fixes; one the trip already has at the same moment is left as it is. */
+  async addPoints(points: TripRoutePoint[]): Promise<void> {
+    if (!points.length) return;
+    await this.routePointModel.bulkWrite(
+      points.map(({ trip, recordedAt, ...point }) => ({
+        updateOne: { filter: { trip, recordedAt }, update: { $setOnInsert: point }, upsert: true },
+      })),
+      { ordered: false },
+    );
+  }
+
   private rangeFilter(tripId: Types.ObjectId, { from, to }: RouteTimeRange): QueryFilter<TripRoutePoint> {
     const filter: QueryFilter<TripRoutePoint> = { trip: tripId };
     if (from || to) filter.recordedAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };

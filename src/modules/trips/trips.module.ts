@@ -17,6 +17,10 @@ import { DriverDashboardController } from './driver-dashboard.controller';
 import { EventReviewController } from './event-review.controller';
 import { ScopedListsController } from './scoped-lists.controller';
 
+import { TelemetryBatch, TelemetryBatchSchema } from './ingestion/telemetry-batch.model';
+import { TelemetryBatchRepository } from './ingestion/telemetry-batch.repository';
+import { TelemetryGateway } from './ingestion/telemetry.gateway';
+import { TelemetryService } from './ingestion/telemetry.service';
 import { EvaluationsController } from './evaluations/evaluations.controller';
 import { EvaluationsService } from './evaluations/evaluations.service';
 import { TripCounter, TripCounterSchema } from './planning/trip-counter.model';
@@ -40,6 +44,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
       { name: Trip.name, schema: TripSchema },
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
       { name: TripCounter.name, schema: TripCounterSchema },
+      { name: TelemetryBatch.name, schema: TelemetryBatchSchema },
       // Read only, for the pass threshold in evaluations
       { name: Organization.name, schema: OrganizationSchema },
     ]),
@@ -73,6 +78,9 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TripStatsRepository,
     TripRecordingService,
     TripRecordingRepository,
+    TelemetryGateway,
+    TelemetryService,
+    TelemetryBatchRepository,
   ],
   exports: [TripsService, TripStatsService, TripRecordingService, TripMapService],
 })

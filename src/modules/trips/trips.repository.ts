@@ -98,19 +98,40 @@ export class TripsRepository extends BaseRepository<Trip> {
   }
 
   // Trips matching `match` (a DriverScope filter) and the query, sorted and paginated, each with the driver's name.
-  // Incidents are attached only with include=incidents; with eventType, only trips having that type are kept.
+  // Incidents are attached only with include=incidents, and only those of eventType when it is given.
+  // tripIds keeps only these trips: the ones that have the event type.
   async listTrips(
     match: Record<string, unknown>,
-    { vehicleId, status, eventType, from, to, include, sort, page, limit }: Omit<TripsListQueryDto, 'driverId'>,
+    {
+      vehicleId,
+      status,
+      eventType,
+      from,
+      to,
+      include,
+      sort,
+      page,
+      limit,
+      tripIds,
+    }: Omit<TripsListQueryDto, 'driverId'> & { tripIds?: Types.ObjectId[] },
   ) {
     const filter: Record<string, unknown> = { ...match };
     if (vehicleId) filter.vehicleId = new Types.ObjectId(vehicleId); // aggregate() doesn't cast
     if (status) filter.status = status;
+    if (tripIds) filter.$and = [{ _id: { $in: tripIds } }]; // $and: `match` may limit _id too
     if (from || to) filter.startedAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
 
     const field = sort.replace(/^-/, '');
     const direction = sort.startsWith('-') ? -1 : 1;
-    const needIncidents = include === 'incidents' || !!eventType;
+    const joinIncidents = {
+      $lookup: {
+        from: 'incidents',
+        localField: '_id',
+        foreignField: 'trip',
+        pipeline: [...(eventType ? [{ $match: { type: eventType } }] : []), { $sort: { occurredAt: 1 as const } }],
+        as: 'incidents',
+      },
+    };
 
     const pipeline: PipelineStage[] = [
       { $match: filter },
@@ -118,19 +139,6 @@ export class TripsRepository extends BaseRepository<Trip> {
       { $project: { tripSpeeds: 0, tripAccelerations: 0, steeringWheelAngle: 0 } },
     ];
 
-    if (needIncidents) {
-      pipeline.push({
-        $lookup: {
-          from: 'incidents',
-          localField: '_id',
-          foreignField: 'trip',
-          pipeline: [...(eventType ? [{ $match: { type: eventType } }] : []), { $sort: { occurredAt: 1 } }],
-          as: 'incidents',
-        },
-      });
-    }
-    if (eventType) pipeline.push({ $match: { 'incidents.0': { $exists: true } } });
-    if (needIncidents && include !== 'incidents') pipeline.push({ $project: { incidents: 0 } });
 
     // _id as tie-breaker so pages don't overlap when two trips have the same sort value
     pipeline.push({ $sort: { [field]: direction, _id: -1 } });
@@ -139,7 +147,8 @@ export class TripsRepository extends BaseRepository<Trip> {
         trips: [
           { $skip: (page - 1) * limit },
           { $limit: limit },
-          // The driver's name, looked up only for the page being returned
+          // The incidents and the driver's name, looked up only for the page being returned
+          ...(include === 'incidents' ? [joinIncidents] : []),
           {
             $lookup: {
               from: 'users',

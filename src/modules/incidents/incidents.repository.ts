@@ -12,6 +12,11 @@ export class IncidentsRepository extends BaseRepository<Incident> {
     super(incidentModel);
   }
 
+  /** The distinct trips of the matching incidents. */
+  findTripIds(filter: QueryFilter<Incident>): Promise<Types.ObjectId[]> {
+    return this.incidentModel.distinct('trip', filter).exec();
+  }
+
   // One query for both the list (`limit` by points, after `skip`) and the counts (all matching incidents).
   // `match` is one driver (uses the { driver, occurredAt } index) or a DriverScope for staff lists.
   // aggregate() doesn't auto-cast strings to ObjectId like find() does, so `match` must hold ObjectIds.

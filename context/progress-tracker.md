@@ -33,7 +33,7 @@ Measured 2026-12-29. A new failure against this is yours to fix.
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | **59 files, 402 tests, all passed** |
+| `npx vitest run` | **60 files, 412 tests, all passed** |
 | `npx tsc --noEmit --incremental false` | No errors |
 | `npx oxlint src/ test/` | Has pre-existing warnings (unused imports, empty files); compare before and after your change |
 | `npx nest build` | Succeeds |

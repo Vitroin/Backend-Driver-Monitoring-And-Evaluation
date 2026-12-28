@@ -229,7 +229,8 @@ export class TripsService {
   /** Trips the viewer can see across their scope (or one driver in it), sorted and paginated. */
   async listTrips(viewer: Viewer, { driverId, ...query }: TripsListQueryDto) {
     const match = await this.listMatch(viewer, driverId);
-    const { trips, total } = await this.tripsRepository.listTrips(match, query);
+    const tripIds = query.eventType && (await this.incidentsService.findTripIds(match, query.eventType));
+    const { trips, total } = await this.tripsRepository.listTrips(match, { ...query, tripIds });
     return {
       message: 'Trips',
       data: {

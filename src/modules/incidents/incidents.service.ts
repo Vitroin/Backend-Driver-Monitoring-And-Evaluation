@@ -1,5 +1,5 @@
 import type { DataResponseDto } from '@common';
-import { ReviewStatus } from '@common/enums';
+import { type IncidentType, ReviewStatus } from '@common/enums';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { IncidentsRepository } from './incidents.repository';
@@ -90,6 +90,11 @@ export class IncidentsService {
   // One trip's incidents, oldest first (the trip map's markers and timeline)
   findByTrip(tripId: Types.ObjectId, filter?: TripIncidentFilter): Promise<IncidentRow[]> {
     return this.incidentsRepository.findByTrip(tripId, filter);
+  }
+
+  /** The trips with at least one incident of this type. `scope` is a scopeMatch(): incidents copy both of its fields. */
+  findTripIds(scope: Record<string, unknown>, type: IncidentType): Promise<Types.ObjectId[]> {
+    return this.incidentsRepository.findTripIds({ ...scope, type });
   }
 
   findById(id: Types.ObjectId) {

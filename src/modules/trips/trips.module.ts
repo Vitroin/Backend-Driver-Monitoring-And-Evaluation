@@ -24,6 +24,7 @@ import { TripCounterRepository } from './planning/trip-counter.repository';
 import { TripPlanningController } from './planning/trip-planning.controller';
 import { TripPlanningRepository } from './planning/trip-planning.repository';
 import { TripPlanningService } from './planning/trip-planning.service';
+import { TripRecordingController } from './recording/trip-recording.controller';
 import { TripRecordingRepository } from './recording/trip-recording.repository';
 import { TripRecordingService } from './recording/trip-recording.service';
 import { TripStatsRepository } from './stats/trip-stats.repository';
@@ -57,6 +58,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     ScopedListsController,
     EvaluationsController,
     TripPlanningController,
+    TripRecordingController,
   ],
   providers: [
     TripsService,

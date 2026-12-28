@@ -4,6 +4,8 @@ import { TripsModule } from '@modules/trips/trips.module';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
+import { ClientTripsController } from './client-trips/client-trips.controller';
+import { ClientTripsService } from './client-trips/client-trips.service';
 import { InsuranceClient, InsuranceClientSchema } from './clients/client.model';
 import { ClientsController } from './clients/clients.controller';
 import { ClientsRepository } from './clients/clients.repository';
@@ -20,7 +22,7 @@ import { ProgressService } from './progress/progress.service';
     TransactionsModule,
     TripsModule,
   ],
-  controllers: [ClientsController, MyInsuranceController],
-  providers: [ClientsService, ClientsRepository, MyInsuranceService, ProgressService],
+  controllers: [ClientsController, ClientTripsController, MyInsuranceController],
+  providers: [ClientsService, ClientsRepository, ClientTripsService, MyInsuranceService, ProgressService],
 })
 export class InsuranceModule {}

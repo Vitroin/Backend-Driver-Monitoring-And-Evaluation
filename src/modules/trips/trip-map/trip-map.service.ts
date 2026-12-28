@@ -53,6 +53,21 @@ export class TripMapService {
     { maxPoints }: TripMapQueryDto,
   ): Promise<DataResponseDto<TripMapDto>> {
     const trip = await this.findViewableTrip(viewer, tripId);
+    return { message: 'Trip map data', data: await this.buildMap(trip, maxPoints) };
+  }
+
+  /** For modules with their own access rule: the map of one of this driver's trips. Any other trip is a 404. */
+  async getDriverTripMap(
+    driverId: Types.ObjectId,
+    tripId: Types.ObjectId,
+    { maxPoints }: TripMapQueryDto,
+  ): Promise<TripMapDto> {
+    const trip = await this.tripsRepository.findMapTrip(tripId);
+    if (!trip?.driver.equals(driverId)) throw new NotFoundException('Trip not found');
+    return this.buildMap(trip, maxPoints);
+  }
+
+  private async buildMap(trip: MapTripRow, maxPoints: number): Promise<TripMapDto> {
     const [route, incidents] = await Promise.all([
       this.buildRoute(trip, { maxPoints }),
       this.buildIncidentMarkers(trip),
@@ -60,33 +75,30 @@ export class TripMapService {
 
     const durationSeconds = trip.durationSeconds ?? null;
     return {
-      message: 'Trip map data',
-      data: {
-        trip: {
-          id: trip._id.toString(),
-          code: trip.code,
-          status: trip.status,
-          startedAt: trip.startedAt.toISOString(),
-          endedAt:
-            durationSeconds === null ? null : new Date(trip.startedAt.getTime() + durationSeconds * 1000).toISOString(),
-          durationSeconds,
-          distanceKm: trip.distanceKm ?? null,
-          speedLimitKmh: trip.speedLimitKmh ?? null,
-        },
-        route,
-        incidents,
-        timeline: {
-          drivingActions: this.timelineRow(incidents, IncidentCategory.DRIVING_ACTION),
-          driverStates: this.timelineRow(incidents, IncidentCategory.DRIVER_STATE),
-        },
-        metadata: {
-          hasRoute: route.points.length > 0,
-          hasIncidents: incidents.length > 0,
-          incidentsWithoutLocation: incidents.filter((incident) => incident.location === null).length,
-          speedUnit: 'km/h',
-          coordinateSystem: 'WGS84',
-          nearLimitTolerancePercent: DEFAULT_NEAR_LIMIT_TOLERANCE_PERCENT,
-        },
+      trip: {
+        id: trip._id.toString(),
+        code: trip.code,
+        status: trip.status,
+        startedAt: trip.startedAt.toISOString(),
+        endedAt:
+          durationSeconds === null ? null : new Date(trip.startedAt.getTime() + durationSeconds * 1000).toISOString(),
+        durationSeconds,
+        distanceKm: trip.distanceKm ?? null,
+        speedLimitKmh: trip.speedLimitKmh ?? null,
+      },
+      route,
+      incidents,
+      timeline: {
+        drivingActions: this.timelineRow(incidents, IncidentCategory.DRIVING_ACTION),
+        driverStates: this.timelineRow(incidents, IncidentCategory.DRIVER_STATE),
+      },
+      metadata: {
+        hasRoute: route.points.length > 0,
+        hasIncidents: incidents.length > 0,
+        incidentsWithoutLocation: incidents.filter((incident) => incident.location === null).length,
+        speedUnit: 'km/h',
+        coordinateSystem: 'WGS84',
+        nearLimitTolerancePercent: DEFAULT_NEAR_LIMIT_TOLERANCE_PERCENT,
       },
     };
   }

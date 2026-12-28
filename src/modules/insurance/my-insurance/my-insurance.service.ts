@@ -1,16 +1,14 @@
 import type { DataResponseDto, MessageResponseDto } from '@common';
 import type { Viewer } from '@modules/access';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
-import type { TripSummary } from '@modules/trips/recording/trip-recording.repository';
 import { TripRecordingService } from '@modules/trips/recording/trip-recording.service';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ClientStatus } from '../clients/client.model';
 import { ClientsRepository } from '../clients/clients.repository';
+import { type InsuranceTripDto, toInsuranceTrip } from '../progress/insurance-trip.response';
 import { ProgressService } from '../progress/progress.service';
-import { getTripState } from '../progress/trip-state';
 import type { AcceptTermsDto } from './accept-terms.dto';
 import type { MyInsuranceDto } from './my-insurance.response';
-import type { MyInsuranceTripDto } from './my-trip.response';
 
 /** The client's side of an insurance application: read the terms, accept or refuse, drive the trips, or stop. */
 @Injectable()
@@ -70,7 +68,7 @@ export class MyInsuranceService {
   }
 
   /** Starts recording a trip for the insurer. */
-  async startTrip(driver: Viewer): Promise<DataResponseDto<MyInsuranceTripDto>> {
+  async startTrip(driver: Viewer): Promise<DataResponseDto<InsuranceTripDto>> {
     const client = await this.findMine(driver);
     if (client.status !== ClientStatus.IN_PROGRESS) throw new ConflictException(alreadyMessage(client.status));
 
@@ -87,14 +85,14 @@ export class MyInsuranceService {
       vehicle: client.car,
       speedLimitKmh: settings.speedLimitKmh,
     });
-    return { message: 'Recording started. This trip is for your insurance company', data: toTrip(trip, client.minTripKm) };
+    return { message: 'Recording started. This trip is for your insurance company', data: toInsuranceTrip(trip, client.minTripKm) };
   }
 
   /** The trips the client started for the insurer, newest first. */
-  async listTrips(driver: Viewer): Promise<DataResponseDto<MyInsuranceTripDto[]>> {
+  async listTrips(driver: Viewer): Promise<DataResponseDto<InsuranceTripDto[]>> {
     const { minTripKm } = await this.findMine(driver);
     const trips = await this.tripRecordingService.findOfDrivers([driver._id]);
-    return { message: 'My insurance trips', data: trips.map((trip) => toTrip(trip, minTripKm)) };
+    return { message: 'My insurance trips', data: trips.map((trip) => toInsuranceTrip(trip, minTripKm)) };
   }
 
   private async end(driver: Viewer, from: ClientStatus[], to: ClientStatus) {
@@ -109,19 +107,6 @@ export class MyInsuranceService {
     if (!client) throw new NotFoundException('You have no insurance application');
     return client;
   }
-}
-
-function toTrip(trip: TripSummary, minTripKm: number): MyInsuranceTripDto {
-  const { _id, code, startedAt, distanceKm, durationSeconds, score } = trip;
-  return {
-    _id: _id.toString(),
-    code,
-    state: getTripState(trip, minTripKm),
-    startedAt: startedAt.toISOString(),
-    distanceKm,
-    durationSeconds,
-    score,
-  };
 }
 
 const alreadyMessage = (status: ClientStatus) => `Not possible: your application is ${status}`;

@@ -72,6 +72,6 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TripRecordingService,
     TripRecordingRepository,
   ],
-  exports: [TripsService, TripStatsService, TripRecordingService],
+  exports: [TripsService, TripStatsService, TripRecordingService, TripMapService],
 })
 export class TripsModule {}

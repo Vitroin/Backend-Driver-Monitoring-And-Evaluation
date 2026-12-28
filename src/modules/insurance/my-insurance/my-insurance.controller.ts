@@ -3,10 +3,10 @@ import { UserRole } from '@common/enums';
 import type { UserDocument } from '@modules/users/user.model';
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { insuranceTripSchema } from '../progress/insurance-trip.response';
 import { acceptTermsSchema, type AcceptTermsDto } from './accept-terms.dto';
 import { myInsuranceSchema } from './my-insurance.response';
 import { MyInsuranceService } from './my-insurance.service';
-import { myInsuranceTripSchema } from './my-trip.response';
 
 // The logged-in driver's own insurance application. The insurer's side is ClientsController.
 @ApiBearerAuth()
@@ -47,7 +47,7 @@ export class MyInsuranceController {
   }
 
   @ApiOperation({ summary: 'Start a trip for my insurance company', description: 'The insurer can see this trip. One at a time.' })
-  @ApiResponse({ status: 201, standardSchema: BaseResponseSchema(myInsuranceTripSchema) })
+  @ApiResponse({ status: 201, standardSchema: BaseResponseSchema(insuranceTripSchema) })
   @ApiResponse({
     status: 409,
     description: 'My application is not in progress, a trip is still unfinished, or no more are needed',
@@ -58,7 +58,7 @@ export class MyInsuranceController {
   }
 
   @ApiOperation({ summary: 'The trips I started for my insurance company, newest first' })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(myInsuranceTripSchema.array()) })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(insuranceTripSchema.array()) })
   @Get('trips')
   listTrips(@CurrentUser() driver: UserDocument) {
     return this.myInsuranceService.listTrips(driver);

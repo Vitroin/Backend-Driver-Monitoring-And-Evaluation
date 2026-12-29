@@ -28,6 +28,7 @@ import type {
   InviteUserDto,
   LoginDto,
   RefreshTokenDto,
+  RegisterDriverDto,
   ResetPasswordDto,
   ValidateResetPasswordOtpDto,
 } from './dtos';
@@ -75,8 +76,22 @@ export class AuthService implements OnModuleInit {
     const tokens = await this.tokenService.issueTokens(user.id, user.securityStamp.toString());
     return {
       message: 'Login successful',
-      data: { passwordChangeRequired: false, tokens, user: this.authFactory.toUserResponse(user) },
+      data: { passwordChangeRequired: false, tokens, user: await this.userResponse(user) },
     };
+  }
+
+  /** An independent driver signs up, and is signed in right away. */
+  async registerDriver({ password, ...fields }: RegisterDriverDto) {
+    const passwordHash = await this.hashingService.hashPassword(password);
+    let user: UserDocument;
+    try {
+      user = await this.usersService.createIndependentDriver(fields, passwordHash);
+    } catch (error) {
+      if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
+      throw new ConflictException(error.keyPattern?.username ? 'Username already exists' : 'Email already exists');
+    }
+    const tokens = await this.tokenService.issueTokens(user.id, user.securityStamp.toString());
+    return { message: 'Welcome to Sahi', data: { tokens, user: await this.userResponse(user) } };
   }
 
   /** Exchanges a refresh token for a new token pair. The presented refresh token can't be used again. */
@@ -112,7 +127,7 @@ export class AuthService implements OnModuleInit {
     const tokens = await this.tokenService.issueTokens(user.id, user.securityStamp.toString());
     return {
       message: 'Password changed successfully.',
-      data: { tokens, user: this.authFactory.toUserResponse(user) },
+      data: { tokens, user: await this.userResponse(user) },
     };
   }
 
@@ -240,8 +255,13 @@ export class AuthService implements OnModuleInit {
     await this.sendInvitationEmail(user);
   }
 
-  getCurrentUser(user: UserDocument): DataResponseDto<UserResponseDto> {
-    return { message: 'Current user information retrieved successfully', data: this.authFactory.toUserResponse(user) };
+  async getCurrentUser(user: UserDocument): Promise<DataResponseDto<UserResponseDto>> {
+    return { message: 'Current user information retrieved successfully', data: await this.userResponse(user) };
+  }
+
+  private async userResponse(user: UserDocument): Promise<UserResponseDto> {
+    const organization = user.organization ? await this.usersService.findOrganizationOf(user.id) : null;
+    return this.authFactory.toUserResponse(user, organization);
   }
 
   /** Sends a super admin the OTP that `changePassword` requires from them. */

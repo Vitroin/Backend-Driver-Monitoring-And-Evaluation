@@ -11,6 +11,7 @@ import {
   inviteUserSchema,
   loginSchema,
   refreshTokenSchema,
+  registerDriverSchema,
   resetPasswordSchema,
   validateResetPasswordOtpSchema,
 } from './dtos';
@@ -18,11 +19,13 @@ import {
   changePasswordDataSchema,
   LoginDataDto,
   loginDataSchema,
+  registeredDriverSchema,
   UserResponseDto,
   userResponseSchema,
 } from './response';
 import type {
   AcceptInvitationDto,
+  RegisterDriverDto,
   ChangePasswordDto,
   ForcedPasswordChangeDto,
   ForgotPasswordDto,
@@ -75,6 +78,17 @@ export class AuthController {
   @Post('login')
   login(@Body({ schema: loginSchema }) loginDto: LoginDto): Promise<DataResponseDto<LoginDataDto>> {
     return this.authService.login(loginDto);
+  }
+
+  @ApiOperation({ summary: 'Sign up as an independent driver, without an organization', description: 'Also signs in.' })
+  @ApiResponse({ status: 201, standardSchema: BaseResponseSchema(registeredDriverSchema) })
+  @ApiResponse({ status: 409, description: 'The username or email is taken' })
+  @ApiResponse({ status: 429, description: 'Too many requests from this client' })
+  @Public()
+  @Throttle(STRICT_THROTTLE)
+  @Post('register')
+  register(@Body({ schema: registerDriverSchema }) dto: RegisterDriverDto) {
+    return this.authService.registerDriver(dto);
   }
 
   @ApiOperation({
@@ -201,7 +215,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Return the logged in user' })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(userResponseSchema) })
   @Get('me')
-  getCurrentUser(@CurrentUser() user: UserDocument): DataResponseDto<UserResponseDto> {
+  getCurrentUser(@CurrentUser() user: UserDocument): Promise<DataResponseDto<UserResponseDto>> {
     return this.authService.getCurrentUser(user);
   }
 

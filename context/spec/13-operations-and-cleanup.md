@@ -9,7 +9,7 @@ Make the API safe to deploy and easier to maintain. Take items one at a time, ne
 ## Operations
 
 - [ ] Public health check covering MongoDB, Redis and FastAPI
-- [ ] Create the first super admin in Docker: `seed:super-admin` needs `@faker-js/faker`, a dev dependency
+- [x] Create the first super admin in Docker: `node dist/database/scripts/seed-super-admin.js <username> <email> <password> "<name>"`
 - [ ] Migrate old data: lowercase `gender`, numeric `severity`, incidents' `organization`; duplicate
       organization names block the unique index
 - [ ] `autoIndex: false` in production, with indexes built during deployment
@@ -39,7 +39,8 @@ Make the API safe to deploy and easier to maintain. Take items one at a time, ne
 
 ## Open questions
 
-- Where is the final demo hosted? It decides backups, logs and Docker.
+- Hosted on Railway and Vercel since 2026-12-29 ([`deploy/README.md`](../../deploy/README.md)). Still open: email (SMTP is
+  blocked there) and database backups.
 
 ## Done when
 

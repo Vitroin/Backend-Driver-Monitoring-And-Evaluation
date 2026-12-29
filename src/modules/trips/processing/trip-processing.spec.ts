@@ -124,7 +124,7 @@ describe('TripProcessingService', () => {
 });
 
 describe('TripProcessingQueue', () => {
-  const queue = { add: vi.fn() };
+  const queue = { add: vi.fn(), getJob: vi.fn() };
   const trips = { find: vi.fn() };
   const service = new TripProcessingQueue(queue as never, trips as never);
   beforeEach(() => vi.resetAllMocks());
@@ -139,6 +139,18 @@ describe('TripProcessingQueue', () => {
     await service.addWaiting();
     expect(trips.find.mock.calls[0][0]).toEqual({ status: TripStatus.PROCESSING, durationSeconds: null });
     expect(queue.add.mock.calls.map(([, data]) => data.tripId)).toEqual(['a', 'b']);
+  });
+
+  it('starts again when the tries are used up, and leaves a job alone that is still being tried', async () => {
+    const failed = { isFailed: () => Promise.resolve(true), remove: vi.fn() };
+    const waiting = { isFailed: () => Promise.resolve(false), remove: vi.fn() };
+    trips.find.mockResolvedValue([{ id: 'failed' }, { id: 'waiting' }]);
+    queue.getJob.mockImplementation((id: string) => Promise.resolve(id === 'failed' ? failed : waiting));
+    await service.addWaiting();
+    // Removed first: BullMQ ignores a new job with the id of one it still has
+    expect(failed.remove.mock.invocationCallOrder[0]).toBeLessThan(queue.add.mock.invocationCallOrder[0]);
+    expect(queue.add.mock.calls.map(([, data]) => data.tripId)).toEqual(['failed']);
+    expect(waiting.remove).not.toHaveBeenCalled();
   });
 
   it('never rejects, because nobody waits for it when the API starts', async () => {

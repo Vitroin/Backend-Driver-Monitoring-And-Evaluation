@@ -1,6 +1,7 @@
 import { TripStatus } from '@common/enums';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 import { TripRecordingRepository } from '../recording/trip-recording.repository';
 import {
@@ -30,17 +31,28 @@ export class TripProcessingQueue implements OnApplicationBootstrap {
     void this.addWaiting();
   }
 
-  /** Queues the trips that were left without a job, e.g. because Redis was down or lost its data. */
+  /**
+   * Queues the trips that have no job (Redis was down or lost its data) or whose job used up its tries (FastAPI was
+   * down for longer). Without this they would stay PROCESSING forever.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES, { name: 'queue-waiting-trips' })
   async addWaiting(): Promise<void> {
     try {
       const waiting = await this.tripRecordingRepository.find(
         { status: TripStatus.PROCESSING, durationSeconds: null },
         '_id',
       );
-      for (const { id } of waiting) await this.add(id);
-      if (waiting.length) this.logger.log(`Queued ${waiting.length} trip(s) that were waiting to be processed`);
+      let queued = 0;
+      for (const { id } of waiting) {
+        const job = await this.queue.getJob(id as string);
+        if (job && !(await job.isFailed())) continue; // still being tried
+        await job?.remove(); // BullMQ ignores a new job while the failed one has its id
+        await this.add(id as string);
+        queued++;
+      }
+      if (queued) this.logger.log(`Queued ${queued} trip(s) that were waiting to be processed`);
     } catch (error) {
-      // The API works without it, and the next start tries again
+      // The API works without it, and the next run tries again
       this.logger.error('Could not queue the waiting trips', error);
     }
   }

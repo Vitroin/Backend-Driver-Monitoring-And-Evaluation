@@ -2,12 +2,15 @@ import { IncidentType, TripSource, TripStatus } from '@common/enums';
 import { FastApiService } from '@modules/fast-api/fast-api.service';
 import { IncidentsService } from '@modules/incidents/incidents.service';
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import { Types } from 'mongoose';
 import { TelemetryBatchRepository } from '../ingestion/telemetry-batch.repository';
 import { TripRecordingRepository } from '../recording/trip-recording.repository';
 import { penalties, scoreAfter } from '../scoring/penalties';
+import { TRIP_COMPLETED_EVENT } from '../helpers';
 import type { TripDocument } from '../trips.model';
+import { isCarReading } from '../web/trip-signals';
 import { type RideAnalysis, rideAnalysisSchema, type RideSample, toRideSample } from './ride-analysis.schema';
 import { TripMeasurer, type TripMeasurements } from './trip-measurements';
 
@@ -27,6 +30,7 @@ export class TripProcessingService {
     private readonly fastApiService: FastApiService,
     private readonly incidentsService: IncidentsService,
     private readonly transactions: TransactionService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /** Gives the same result when it runs again, which happens after a crash or a failed try. */
@@ -37,17 +41,19 @@ export class TripProcessingService {
     });
     if (!trip) return;
 
-    const isRide = trip.source === TripSource.PHONE;
+    // Only the unit in the car measures some things. Without any of them, the driver recorded with their phone
+    let isPhone = true;
     const measurer = new TripMeasurer();
     const rideSamples: RideSample[] = [];
     for await (const { samples } of this.batchRepository.streamBatches(trip._id)) {
       for (const sample of samples) {
         measurer.add(sample);
-        if (isRide) rideSamples.push(toRideSample(sample));
+        if (isCarReading(sample)) isPhone = false;
+        rideSamples.push(toRideSample(sample));
       }
     }
 
-    if (isRide) return this.completeRide(trip, measurer.result(), rideSamples);
+    if (isPhone || trip.source === TripSource.PHONE) return this.completeRide(trip, measurer.result(), rideSamples);
     await this.tripRecordingRepository.updateOne(
       { _id: trip._id, status: TripStatus.PROCESSING },
       { $set: measurer.result() },
@@ -65,13 +71,14 @@ export class TripProcessingService {
     const incidents = scored(analysis.incidents);
     const canScore = NEEDED_FOR_A_SCORE.every((type) => analysis.evaluated.includes(type));
 
-    await this.transactions.run(async () => {
+    const isDone = await this.transactions.run(async () => {
       const completed = await this.tripRecordingRepository.updateOne(
         { _id: trip._id, status: TripStatus.PROCESSING },
         {
           $set: {
             ...measurements,
             status: TripStatus.COMPLETED,
+            source: TripSource.PHONE,
             eventsCount: incidents.filter(({ verified }) => verified).length,
             score: canScore ? scoreAfter(incidents.map(({ pointsDeducted }) => pointsDeducted)) : null,
             detection: {
@@ -82,12 +89,14 @@ export class TripProcessingService {
           },
         },
       );
-      if (!completed) return; // another worker was faster
+      if (!completed) return false; // another worker was faster
       const { driver, organization } = trip;
       await this.incidentsService.createMany(
         incidents.map((incident) => ({ ...incident, trip: trip._id, driver, organization })),
       );
+      return true;
     });
+    if (isDone) await this.eventEmitter.emitAsync(TRIP_COMPLETED_EVENT, trip._id);
   }
 }
 

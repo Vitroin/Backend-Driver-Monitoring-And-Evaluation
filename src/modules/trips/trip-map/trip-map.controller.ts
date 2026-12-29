@@ -31,7 +31,9 @@ export class TripMapController {
   constructor(private readonly tripMapService: TripMapService) {}
 
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
-  @ApiOperation({ summary: 'Everything the trip map needs in one call: trip summary, route, incident markers and timeline' })
+  @ApiOperation({
+    summary: 'Everything the trip map needs in one call: trip summary, route, incident markers and timeline',
+  })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(tripMapSchema) })
   @ApiResponse({ status: 400, description: 'Invalid trip id or query' })
   @ApiResponse({ status: 401, description: 'Not logged in' })
@@ -43,21 +45,6 @@ export class TripMapController {
     @Query({ schema: tripMapQuerySchema }) query: TripMapQueryDto,
   ): Promise<DataResponseDto<TripMapDto>> {
     return this.tripMapService.getMap(user, tripId, query);
-  }
-
-  @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
-  @ApiOperation({ summary: "A trip's GPS route in chronological order, with each point's speed category and the coloured segments" })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(tripRouteSchema) })
-  @ApiResponse({ status: 400, description: 'Invalid trip id or query' })
-  @ApiResponse({ status: 401, description: 'Not logged in' })
-  @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
-  @Get(':tripId/route')
-  getRoute(
-    @CurrentUser() user: UserDocument,
-    @Param('tripId', ParseObjectIdPipe) tripId: Types.ObjectId,
-    @Query({ schema: tripRouteQuerySchema }) query: TripRouteQueryDto,
-  ): Promise<DataResponseDto<TripRouteDto>> {
-    return this.tripMapService.getRoute(user, tripId, query);
   }
 
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })

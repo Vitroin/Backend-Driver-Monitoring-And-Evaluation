@@ -1,4 +1,4 @@
-import { IncidentType, TripStatus } from '@common/enums';
+import { IncidentType, ReviewStatus, TripStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
 import { z } from 'zod';
 import { driverIdSchema } from '../dtos/trips-query.dto';
@@ -21,8 +21,7 @@ export const tripsListQuerySchema = z
     driverId: driverIdSchema.optional(),
     managerId: objectIdSchema.optional().meta({ description: 'Fleets: only the drivers assigned to this manager' }),
     vehicleId: objectIdSchema.optional(),
-    // The web app also knows "cancelled", which no trip here has
-    status: z.union([z.enum(TripStatus), z.literal('cancelled')]).optional(),
+    status: z.enum(TripStatus).optional(),
     eventType: z
       .enum(IncidentType)
       .optional()
@@ -57,3 +56,21 @@ export const eventsQuerySchema = z.strictObject({
     .optional(),
 });
 export type EventsQueryDto = z.infer<typeof eventsQuerySchema>;
+
+// PATCH /trips/:tripId/decision
+export const decisionSchema = z.strictObject({
+  result: z.enum(['PASS', 'FAIL']),
+  notes: z.string().trim().max(1000).default(''),
+});
+export type DecisionDto = z.infer<typeof decisionSchema>;
+
+// PATCH /events/:id/review
+export const reviewSchema = z.strictObject({
+  status: z.enum([ReviewStatus.CONFIRMED, ReviewStatus.FALSE_POSITIVE]),
+  comment: z.string().trim().max(500).nullable().default(null),
+});
+export type ReviewDto = z.infer<typeof reviewSchema>;
+
+// POST /events/:id/dispute
+export const disputeSchema = z.strictObject({ comment: z.string().trim().min(5).max(500) });
+export type DisputeDto = z.infer<typeof disputeSchema>;

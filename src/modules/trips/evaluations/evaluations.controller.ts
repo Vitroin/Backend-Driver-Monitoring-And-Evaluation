@@ -7,7 +7,12 @@ import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { Types } from 'mongoose';
 import { driverParamSchema, type DriverParam } from '../dtos/trips-query.dto';
-import { decideTripSchema, evaluationsQuerySchema, type DecideTripDto, type EvaluationsQueryDto } from './evaluation.dto';
+import {
+  decideTripSchema,
+  evaluationsQuerySchema,
+  type DecideTripDto,
+  type EvaluationsQueryDto,
+} from './evaluation.dto';
 import {
   driverEvaluationsSchema,
   tripEvaluationSchema,
@@ -25,7 +30,9 @@ export class EvaluationsController {
   constructor(private readonly evaluationsService: EvaluationsService) {}
 
   @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
-  @ApiOperation({ summary: "The trip's score against the pass threshold, and the evaluator's decision if there is one" })
+  @ApiOperation({
+    summary: "The trip's score against the pass threshold, and the evaluator's decision if there is one",
+  })
   @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(tripEvaluationSchema) })
   @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
   @AllowedRoles(TRIP_VIEWERS)
@@ -35,22 +42,6 @@ export class EvaluationsController {
     @Param('tripId', ParseObjectIdPipe) tripId: Types.ObjectId,
   ): Promise<DataResponseDto<TripEvaluationDto>> {
     return this.evaluationsService.getEvaluation(user, tripId);
-  }
-
-  @ApiParam({ name: 'tripId', type: String, example: '6ad24e609609bf3649c97cdf' })
-  @ApiOperation({ summary: 'Pass or fail a completed trip, with notes. Replaces any earlier decision' })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(tripEvaluationSchema) })
-  @ApiResponse({ status: 400, description: 'Invalid trip id or body' })
-  @ApiResponse({ status: 403, description: 'Needs EVALUATIONS_MANAGE (driving schools only)' })
-  @ApiResponse({ status: 404, description: 'Trip not found, or not visible to the logged-in user' })
-  @ApiResponse({ status: 409, description: 'The trip is not completed and scored yet' })
-  @Patch('trips/:tripId/decision')
-  decide(
-    @CurrentUser() user: UserDocument,
-    @Param('tripId', ParseObjectIdPipe) tripId: Types.ObjectId,
-    @Body({ schema: decideTripSchema }) dto: DecideTripDto,
-  ): Promise<DataResponseDto<TripEvaluationDto>> {
-    return this.evaluationsService.decide(user, tripId, dto);
   }
 
   @ApiParam({ name: 'driverId', type: String, description: '"me" (drivers only) or a driver id', example: 'me' })

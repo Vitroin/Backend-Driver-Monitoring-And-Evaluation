@@ -1,4 +1,13 @@
-import { EvaluationResult, IncidentType, TripRisk, TripSource, TripStatus } from '@common/enums';
+import {
+  AlertMode,
+  ComplianceFlag,
+  TripOrigin,
+  EvaluationResult,
+  IncidentType,
+  TripRisk,
+  TripSource,
+  TripStatus,
+} from '@common/enums';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { User } from '@modules/users/user.model';
@@ -26,19 +35,35 @@ export class TripDecision {
 }
 export const TripDecisionSchema = SchemaFactory.createForClass(TripDecision);
 
-/** What the vehicle carries. */
+/** The job of a fleet trip: what is carried and where. */
 @Schema({ _id: false })
-export class TripCargo {
-  @Prop({ type: String, default: null })
-  description: string | null;
+export class TripDeclaration {
+  @Prop({ type: Boolean, required: true })
+  loaded: boolean;
 
-  @Prop({ type: Number, default: null, min: 0 })
-  weightKg: number | null;
+  // One of the company's own categories; null when empty
+  @Prop({ type: String, default: null })
+  cargoCategory: string | null;
 
   @Prop({ type: Boolean, default: false })
-  hazardous: boolean;
+  hazmat: boolean;
+
+  @Prop({ type: Number, default: null })
+  hazardClass: number | null;
+
+  @Prop({ type: Number, default: null })
+  weightKg: number | null;
+
+  @Prop({ type: String, default: null })
+  reference: string | null;
+
+  @Prop({ type: String, default: null })
+  destination: string | null;
+
+  @Prop({ type: String, default: null })
+  notes: string | null;
 }
-export const TripCargoSchema = SchemaFactory.createForClass(TripCargo);
+export const TripDeclarationSchema = SchemaFactory.createForClass(TripDeclaration);
 
 /** Which incidents a trip was checked for, so "none found" is never confused with "not measured". */
 @Schema({ _id: false })
@@ -99,7 +124,11 @@ export class Trip {
 
   // Copied from the driver so an organization's trips can be listed with one query.
   // null for an independent driver; it must be said, so it can't be forgotten for the others
-  @Prop({ type: SchemaTypes.ObjectId, ref: Organization.name, required: [organizationIsMissing, 'organization is required'] })
+  @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: Organization.name,
+    required: [organizationIsMissing, 'organization is required'],
+  })
   organization: Types.ObjectId | null;
 
   @Prop({ type: String, enum: TripSource, default: TripSource.CAR })
@@ -117,9 +146,37 @@ export class Trip {
   @Prop({ type: SchemaTypes.ObjectId, ref: Vehicle.name, default: null })
   vehicleId: Types.ObjectId | null;
 
-  // null = no cargo
-  @Prop({ type: TripCargoSchema, default: null })
-  cargo: TripCargo | null;
+  @Prop({ type: String, enum: AlertMode, default: AlertMode.STANDARD })
+  alertMode: AlertMode;
+
+  @Prop({ type: String, enum: TripOrigin, default: TripOrigin.ASSIGNED })
+  origin: TripOrigin;
+
+  // Fleets: the job; null when nobody described it
+  @Prop({ type: TripDeclarationSchema, default: null })
+  declaration: TripDeclaration | null;
+
+  // Fleets: the driver declared the trip, or confirmed the job they were given. Always true elsewhere
+  @Prop({ type: Boolean, default: true })
+  declarationConfirmed: boolean;
+
+  @Prop({ type: SchemaTypes.ObjectId, ref: User.name, default: null })
+  declaredBy: Types.ObjectId | null;
+
+  @Prop({ type: Date, default: null })
+  declaredAt: Date | null;
+
+  // Fleets: the rules this trip broke, found when it was processed
+  @Prop({ type: [String], enum: ComplianceFlag, default: [] })
+  flags: ComplianceFlag[];
+
+  // The insurance assessment the client started this trip for
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'InsuranceAssessment', default: null })
+  assessment: Types.ObjectId | null;
+
+  // When recording stopped; null before that
+  @Prop({ type: Date, default: null })
+  stoppedAt: Date | null;
 
   @Prop({ required: true, type: String, enum: TripStatus, default: TripStatus.PLANNED })
   status: TripStatus;
@@ -187,6 +244,8 @@ TripSchema.index({ driver: 1, startedAt: -1 });
 // All trips in an organization, newest first (analysts / instructors)
 TripSchema.index({ organization: 1, startedAt: -1 });
 
+// The trips of an insurance assessment
+TripSchema.index({ assessment: 1, startedAt: 1 }, { partialFilterExpression: { assessment: { $type: 'objectId' } } });
 // A vehicle's trips, newest first
 TripSchema.index({ vehicleId: 1, startedAt: -1 });
 
@@ -197,7 +256,10 @@ TripSchema.index(
 );
 
 // A driver's evaluated trips, newest decision first (GET /drivers/:driverId/evaluations)
-TripSchema.index({ driver: 1, 'decision.decidedAt': -1 }, { partialFilterExpression: { decision: { $type: 'object' } } });
+TripSchema.index(
+  { driver: 1, 'decision.decidedAt': -1 },
+  { partialFilterExpression: { decision: { $type: 'object' } } },
+);
 
 TripSchema.virtual('incidents', {
   ref: Incident.name,

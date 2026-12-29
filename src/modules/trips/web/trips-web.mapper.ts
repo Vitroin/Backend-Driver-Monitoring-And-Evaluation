@@ -1,4 +1,4 @@
-import { IncidentType, ReviewStatus, TripStatus } from '@common/enums';
+import { AlertMode, IncidentType, ReviewStatus, TripOrigin, TripStatus } from '@common/enums';
 import { INCIDENT_CATEGORY } from '@modules/incidents/incident-category';
 import type { OrganizationSettings } from '@modules/organizations/organization.model';
 import {
@@ -15,15 +15,19 @@ const TREND_TRIPS = 3;
 const RECENT_SCORES = 10;
 const DROWSY_TYPES = [IncidentType.DROWSINESS, IncidentType.EYE_CLOSURE];
 
-const userRef = (id: { toString(): string }, user?: NamedUser) => ({ _id: id.toString(), name: user?.fullName ?? '—' });
+export const userRef = (id: { toString(): string }, user?: NamedUser) => ({
+  _id: id.toString(),
+  name: user?.fullName ?? '—',
+});
 
 /** The web app's TripDto. */
 export function toTripDto(trip: TripRow, settings: OrganizationSettings) {
-  const planned = trip.status === TripStatus.PLANNED;
+  // Cancelled trips never started either
+  const planned = trip.status === TripStatus.PLANNED || trip.status === TripStatus.CANCELLED;
   const eventCounts = Object.fromEntries(trip.counts.map(({ type, count }) => [type, count]));
   const endedAt =
     planned || trip.durationSeconds === null
-      ? null
+      ? (trip.stoppedAt?.toISOString() ?? null)
       : new Date(trip.startedAt.getTime() + trip.durationSeconds * 1000).toISOString();
   return {
     _id: trip._id.toString(),
@@ -38,7 +42,7 @@ export function toTripDto(trip: TripRow, settings: OrganizationSettings) {
     endedAt,
     settings: {
       speedLimitKmh: trip.speedLimitKmh ?? settings.speedLimitKmh,
-      alertMode: 'STANDARD',
+      alertMode: trip.alertMode ?? AlertMode.STANDARD,
       passThreshold: settings.passThreshold,
     },
     metrics: {
@@ -52,7 +56,7 @@ export function toTripDto(trip: TripRow, settings: OrganizationSettings) {
         ? { value: trip.score, riskLevel: riskForScore(trip.score), behavior: behaviorOf(trip.score, eventCounts) }
         : null,
     eventCounts,
-    failureReason: null, // not stored
+    failureReason: trip.status === TripStatus.FAILED ? 'failures.unknown' : null,
     modelVersion: trip.detection?.parametersVersion ?? '—',
     scoringConfigVersion: 1,
     decision: trip.decision
@@ -63,14 +67,13 @@ export function toTripDto(trip: TripRow, settings: OrganizationSettings) {
           decidedAt: trip.decision.decidedAt.toISOString(),
         }
       : null,
-    // Staff plan every trip here; drivers don't declare them yet
-    origin: 'ASSIGNED',
-    driverConfirmed: true,
-    declaration: null,
-    declarationConfirmed: false,
-    declaredBy: null,
-    declaredAt: null,
-    flags: [],
+    origin: trip.origin ?? TripOrigin.ASSIGNED,
+    driverConfirmed: true, // the driver's own phone records every trip
+    declaration: trip.declaration ?? null,
+    declarationConfirmed: trip.declarationConfirmed ?? true,
+    declaredBy: trip.declaredBy ? userRef(trip.declaredBy, trip.declaredByUser) : null,
+    declaredAt: trip.declaredAt?.toISOString() ?? null,
+    flags: trip.flags ?? [],
   };
 }
 

@@ -15,6 +15,9 @@ describe('TripProcessingService', () => {
     accelXMs2: 1,
     accelYMs2: 2,
     yawRateDegS: null,
+    steeringDeg: null,
+    wheelRpm: null as number | null,
+    brakeOn: null,
   });
   const batches = {
     async *streamBatches() {
@@ -25,13 +28,15 @@ describe('TripProcessingService', () => {
   const trips = { findOne: vi.fn(), updateOne: vi.fn() };
   const fastApi = { analyzeTrip: vi.fn() };
   const incidents = { createMany: vi.fn() };
-  const transactions = { run: (work: () => Promise<void>) => work() };
+  const transactions = { run: (work: () => Promise<unknown>) => work() };
+  const events = { emitAsync: vi.fn() };
   const service = new TripProcessingService(
     batches as never,
     trips as never,
     fastApi as never,
     incidents as never,
     transactions as never,
+    events as never,
   );
   const measured = { durationSeconds: 100, distanceKm: 0.02, averageSpeedKmh: 0.7, topSpeedKmh: 36 };
   const ride = { _id, id: tripId, source: TripSource.PHONE, driver: 'driver', organization: null, speedLimitKmh: 60 };
@@ -63,11 +68,22 @@ describe('TripProcessingService', () => {
     fastApi.analyzeTrip.mockResolvedValue(analysis);
   });
 
-  it('only measures a trip of the car unit, and saves only while it is processing', async () => {
+  it('only measures a trip the unit in the car recorded', async () => {
     trips.findOne.mockResolvedValue({ ...ride, source: TripSource.CAR });
+    vi.spyOn(batches, 'streamBatches').mockImplementationOnce(async function* () {
+      yield { samples: [sample(0), sample(1000)] };
+      yield { samples: [sample(2000), { ...sample(100_000), wheelRpm: 300 }] };
+    });
     await service.process(tripId);
     expect(trips.updateOne).toHaveBeenCalledWith({ _id, status: TripStatus.PROCESSING }, { $set: measured });
     expect(fastApi.analyzeTrip).not.toHaveBeenCalled();
+  });
+
+  it('scores a school or fleet trip that the driver recorded with their phone, and tells the others', async () => {
+    trips.findOne.mockResolvedValue({ ...ride, source: TripSource.CAR });
+    await service.process(tripId);
+    expect(saved()).toMatchObject({ status: TripStatus.COMPLETED, source: TripSource.PHONE });
+    expect(events.emitAsync).toHaveBeenCalledWith('trip.completed', _id);
   });
 
   it('completes a ride with its score, and charges only verified incidents', async () => {

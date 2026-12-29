@@ -5,7 +5,14 @@ import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityE
 import { Types } from 'mongoose';
 import { type TripsFilterDto } from './dtos/trips-filter.dto';
 import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
-import type { AccelerationPointDto, IncidentsListDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
+import type {
+  AccelerationPointDto,
+  IncidentsListDto,
+  SpeedPointDto,
+  SteeringPointDto,
+  TripOverallDto,
+  TripTotalsDto,
+} from './response';
 import { TripsRepository } from './trips.repository';
 import { AccessService, canViewTrips, effectivePermissions, inScope, scopeMatch, type Viewer } from '@modules/access';
 import type { IncidentsListQueryDto } from './dtos/trips-query.dto';
@@ -251,11 +258,11 @@ export class TripsService {
    * The filter for a list: the viewer's DriverScope, narrowed to one driver if asked (404 if that driver isn't
    * visible). Staff need TRIPS_VIEW; drivers always see only themselves.
    */
-  async listMatch(viewer: Viewer, driverId?: string): Promise<Record<string, unknown>> {
+  async listMatch(viewer: Viewer, driverId?: string, managerId?: string): Promise<Record<string, unknown>> {
     if (!canViewTrips(viewer)) {
       throw new ForbiddenException('Needs trips_view');
     }
-    const match = scopeMatch(await this.accessService.resolveScope(viewer));
+    const match = scopeMatch(await this.accessService.resolveManagerScope(viewer, managerId));
     if (driverId) match.driver = new Types.ObjectId(await this.resolveDashboardDriver(viewer, driverId));
     return match;
   }

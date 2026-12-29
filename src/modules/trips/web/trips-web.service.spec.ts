@@ -20,7 +20,7 @@ describe('TripsWebService', () => {
   const repository = { findTrips: vi.fn(), findEvents: vi.fn(), findScoredTrips: vi.fn(), searchFilter: vi.fn() };
   const tripsService = { listMatch: vi.fn() };
   const incidents = { findTripIds: vi.fn() };
-  const access = { resolveScope: vi.fn(), findAssignedDrivers: vi.fn() };
+  const access = { resolveScope: vi.fn() };
   const organizations = { getById: vi.fn() };
   const users = { findDrivers: vi.fn() };
   const service = new TripsWebService(
@@ -75,14 +75,10 @@ describe('TripsWebService', () => {
     expect(tripsListQuerySchema.safeParse({ sort: 'passwordHash' }).success).toBe(false);
   });
 
-  it("limits to a manager's drivers, but an owner's own list has everyone", async () => {
-    const manager = new Types.ObjectId().toString();
-    access.findAssignedDrivers.mockResolvedValue([driver._id]);
-    await list({ managerId: manager });
-    expect(repository.findTrips.mock.lastCall![0].$and).toContainEqual({ driver: { $in: [driver._id] } });
-    access.findAssignedDrivers.mockClear();
-    await list({ managerId: ownerId.toString() });
-    expect(access.findAssignedDrivers).not.toHaveBeenCalled();
+  it("asks for one manager's drivers when told to", async () => {
+    const managerId = new Types.ObjectId().toString();
+    await list({ managerId });
+    expect(tripsService.listMatch).toHaveBeenCalledWith(owner, undefined, managerId);
   });
 
   it('shows a planned trip without a start, score or end', async () => {

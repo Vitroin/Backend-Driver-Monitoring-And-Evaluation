@@ -24,6 +24,7 @@ const enumLabels: Record<ReportLanguage, EnumLabels> = {
       [TripStatus.PROCESSING]: 'processing',
       [TripStatus.PLANNED]: 'planned',
       [TripStatus.FAILED]: 'failed',
+      [TripStatus.CANCELLED]: 'cancelled',
     },
   },
   ar: {
@@ -40,6 +41,7 @@ const enumLabels: Record<ReportLanguage, EnumLabels> = {
     },
     tripStatuses: {
       [TripStatus.COMPLETED]: 'مكتملة',
+      [TripStatus.CANCELLED]: 'ملغاة',
       [TripStatus.RECORDING]: 'قيد التسجيل',
       [TripStatus.UPLOADING]: 'قيد الرفع',
       [TripStatus.PROCESSING]: 'قيد المعالجة',

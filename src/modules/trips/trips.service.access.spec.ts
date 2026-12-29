@@ -7,7 +7,7 @@ import { TripsService } from './trips.service';
 describe('TripsService: driver dashboards and scoped lists', () => {
   const tripsRepository = { findIds: vi.fn() };
   const incidentsService = { getScopedIncidents: vi.fn() };
-  const accessService = { resolveScope: vi.fn(), canSeeDriver: vi.fn() };
+  const accessService = { resolveScope: vi.fn(), resolveManagerScope: vi.fn(), canSeeDriver: vi.fn() };
   const service = new TripsService(tripsRepository as never, incidentsService as never, accessService as never, {} as never);
 
   const org = new Types.ObjectId();
@@ -57,7 +57,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
 
   describe('listMatch / listIncidents', () => {
     it('is a 404 when driverId is outside the scope', async () => {
-      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.resolveManagerScope.mockResolvedValue({ kind: 'organization', organization: org });
       accessService.canSeeDriver.mockResolvedValue(false);
       await expect(service.listMatch(owner, someone)).rejects.toThrow(NotFoundException);
     });
@@ -69,7 +69,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
 
     it('passes the scope filter to the incidents query', async () => {
       const scope = { kind: 'drivers', organization: org, drivers: [driverId] };
-      accessService.resolveScope.mockResolvedValue(scope);
+      accessService.resolveManagerScope.mockResolvedValue(scope);
       const { data } = await service.listIncidents(driver, incidentsQuery);
       expect(incidentsService.getScopedIncidents).toHaveBeenCalledWith(
         { organization: org, driver: { $in: [driverId] } },
@@ -79,7 +79,7 @@ describe('TripsService: driver dashboards and scoped lists', () => {
     });
 
     it('finds a vehicle’s incidents through its trips, inside the scope', async () => {
-      accessService.resolveScope.mockResolvedValue({ kind: 'organization', organization: org });
+      accessService.resolveManagerScope.mockResolvedValue({ kind: 'organization', organization: org });
       const [vehicleId, tripId] = [new Types.ObjectId().toString(), new Types.ObjectId()];
       tripsRepository.findIds.mockResolvedValue([tripId]);
 

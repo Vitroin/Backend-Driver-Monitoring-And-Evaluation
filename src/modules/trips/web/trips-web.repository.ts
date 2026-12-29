@@ -11,6 +11,7 @@ export type TripRow = Trip & {
   _id: Types.ObjectId;
   driverUser?: NamedUser;
   evaluatorUser?: NamedUser;
+  declaredByUser?: NamedUser;
   counts: { type: IncidentType; count: number }[];
 };
 export type EventRow = Incident & {
@@ -68,6 +69,7 @@ export class TripsWebRepository {
           },
           ...userOf('driver', 'driverUser'),
           ...userOf('decision.evaluator', 'evaluatorUser'),
+          ...userOf('declaredBy', 'declaredByUser'),
         ])
         .exec(),
       this.tripModel.countDocuments(filter).exec(),
@@ -82,24 +84,13 @@ export class TripsWebRepository {
     return { $or: [{ code: pattern }, { vehicle: pattern }, { driver: { $in: drivers } }] };
   }
 
-  /** The incidents that cost points, most points first. */
-  findEvents(
-    match: Record<string, unknown>,
-    { limit, minSeverity, from }: { limit: number; minSeverity: IncidentSeverity; from?: Date },
-  ): Promise<EventRow[]> {
+  /** Every incident matching the filter, in this order. */
+  findAllEvents(match: Record<string, unknown>, sort: Record<string, 1 | -1>, limit?: number): Promise<EventRow[]> {
     return this.incidentModel
       .aggregate<EventRow>([
-        {
-          $match: {
-            ...match,
-            severity: { $gte: minSeverity },
-            pointsDeducted: { $gt: 0 },
-            'review.status': { $ne: ReviewStatus.FALSE_POSITIVE },
-            ...(from && { occurredAt: { $gte: from } }),
-          },
-        },
-        { $sort: { pointsDeducted: -1, occurredAt: -1, _id: -1 } },
-        { $limit: limit },
+        { $match: match },
+        { $sort: { ...sort, _id: -1 } },
+        ...(limit ? [{ $limit: limit }] : []),
         ...userOf('driver', 'driverUser'),
         ...userOf('review.reviewer', 'reviewerUser'),
         {
@@ -113,6 +104,45 @@ export class TripsWebRepository {
         },
         { $set: { tripStartedAt: { $first: '$tripInfo.startedAt' } } },
         { $project: { tripInfo: 0 } },
+      ])
+      .exec();
+  }
+
+  /** The incidents that cost points, most points first. */
+  findEvents(
+    match: Record<string, unknown>,
+    { limit, minSeverity, from }: { limit: number; minSeverity: IncidentSeverity; from?: Date },
+  ): Promise<EventRow[]> {
+    const counted = {
+      ...match,
+      severity: { $gte: minSeverity },
+      pointsDeducted: { $gt: 0 },
+      'review.status': { $ne: ReviewStatus.FALSE_POSITIVE },
+      ...(from && { occurredAt: { $gte: from } }),
+    };
+    return this.findAllEvents(counted, { pointsDeducted: -1, occurredAt: -1 }, limit);
+  }
+
+  /** The driver's last completed trips before this moment, newest first, with the types of their counted incidents. */
+  findEarlierTrips(organization: Types.ObjectId, driver: Types.ObjectId, before: Date, limit: number) {
+    return this.tripModel
+      .aggregate<{ score: number | null; types: IncidentType[] }>([
+        { $match: { organization, driver, status: TripStatus.COMPLETED, startedAt: { $lt: before } } },
+        { $sort: { startedAt: -1 } },
+        { $limit: limit },
+        {
+          $lookup: {
+            from: 'incidents',
+            localField: '_id',
+            foreignField: 'trip',
+            pipeline: [
+              { $match: { pointsDeducted: { $gt: 0 }, 'review.status': { $ne: ReviewStatus.FALSE_POSITIVE } } },
+              { $project: { type: 1 } },
+            ],
+            as: 'incidents',
+          },
+        },
+        { $project: { _id: 0, score: 1, types: '$incidents.type' } },
       ])
       .exec();
   }

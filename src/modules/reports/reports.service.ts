@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import type { DriverReportData, ReportLanguage } from './pdf/driver-report-data';
 import { reportTranslations } from './pdf/report-translations';
 import { RECENT_TRIPS_COUNT } from './pdf/reports.constants';
+import { type TripReport, tripReportDocument } from './pdf/trip-report.pdf';
 import { rtlPdfMake } from './pdf/rtl-pdfmake';
 
 @Injectable()
@@ -175,6 +176,14 @@ export class ReportsService {
       }),
     };
 
+    return this.writePdf(docDefinition as object);
+  }
+
+  renderTripPdf(report: TripReport, language: ReportLanguage): Promise<Buffer> {
+    return this.writePdf(tripReportDocument(report, language));
+  }
+
+  private async writePdf(docDefinition: object): Promise<Buffer> {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'driving-coach-'));
     const outputPath = path.join(tempDir, 'report.pdf');
 
@@ -184,7 +193,7 @@ export class ReportsService {
 
       return await fs.readFile(outputPath);
     } catch (error) {
-      throw new InternalServerErrorException('Failed to generate driver report PDF', { cause: error });
+      throw new InternalServerErrorException('Failed to generate the PDF', { cause: error });
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true });
     }

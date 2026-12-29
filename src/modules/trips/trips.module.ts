@@ -17,7 +17,6 @@ import { Trip, TripSchema } from './trips.model';
 import { TripsRepository } from './trips.repository';
 import { TripsService } from './trips.service';
 import { DriverDashboardController } from './driver-dashboard.controller';
-import { EventReviewController } from './event-review.controller';
 import { ScopedListsController } from './scoped-lists.controller';
 
 import { TelemetryBatch, TelemetryBatchSchema } from './ingestion/telemetry-batch.model';
@@ -31,13 +30,11 @@ import { SystemHealthService } from './health/system-health.service';
 import { TripCounter, TripCounterSchema } from './planning/trip-counter.model';
 import { TripCounterRepository } from './planning/trip-counter.repository';
 import { TripPlanningController } from './planning/trip-planning.controller';
-import { TripPlanningRepository } from './planning/trip-planning.repository';
 import { TripPlanningService } from './planning/trip-planning.service';
 import { TRIP_PROCESSING_QUEUE } from './processing/trip-processing.constant';
 import { TripProcessingProcessor } from './processing/trip-processing.processor';
 import { TripProcessingQueue } from './processing/trip-processing.queue';
 import { TripProcessingService } from './processing/trip-processing.service';
-import { TripRecordingController } from './recording/trip-recording.controller';
 import { TripRecordingRepository } from './recording/trip-recording.repository';
 import { TripRecordingService } from './recording/trip-recording.service';
 import { ScoringConfigController } from './scoring/scoring-config.controller';
@@ -47,6 +44,7 @@ import { TripMapController } from './trip-map/trip-map.controller';
 import { TripMapService } from './trip-map/trip-map.service';
 import { TripRoutePoint, TripRoutePointSchema } from './trip-map/trip-route-point.model';
 import { TripRouteRepository } from './trip-map/trip-route.repository';
+import { TripDetailsService } from './web/trip-details.service';
 import { TripsWebController } from './web/trips-web.controller';
 import { TripsWebRepository } from './web/trips-web.repository';
 import { TripsWebService } from './web/trips-web.service';
@@ -73,14 +71,12 @@ import { TripsWebService } from './web/trips-web.service';
     VehiclesModule,
   ],
   controllers: [
+    TripPlanningController, // first: its fixed paths must win over trips/:tripId
     TripsController,
     TripMapController,
-    EventReviewController,
     DriverDashboardController,
     ScopedListsController,
     EvaluationsController,
-    TripPlanningController,
-    TripRecordingController,
     ScoringConfigController,
     SystemHealthController,
     TripsWebController,
@@ -92,7 +88,6 @@ import { TripsWebService } from './web/trips-web.service';
     TripRouteRepository,
     EvaluationsService,
     TripPlanningService,
-    TripPlanningRepository,
     TripCounterRepository,
     TripStatsService,
     TripStatsRepository,
@@ -107,7 +102,16 @@ import { TripsWebService } from './web/trips-web.service';
     SystemHealthService,
     TripsWebService,
     TripsWebRepository,
+    TripDetailsService,
   ],
-  exports: [TripsService, TripsWebService, TripStatsService, TripRecordingService, TripMapService],
+  exports: [
+    TripsRepository,
+    TripsService,
+    TripsWebService,
+    TripDetailsService,
+    TripStatsService,
+    TripRecordingService,
+    TripMapService,
+  ],
 })
 export class TripsModule {}

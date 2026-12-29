@@ -1,7 +1,7 @@
-import { Permission, TripStatus, UserRole, UserStatus } from '@common/enums';
-import { UnprocessableEntityException } from '@nestjs/common';
+import { AlertMode, Permission, TripOrigin, TripStatus, UserRole, UserStatus } from '@common/enums';
+import { OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { Types } from 'mongoose';
-import { planTripSchema, updatePlannedTripSchema } from './dtos';
+import { declareTripSchema, planTripSchema } from './plan-trip.dto';
 import { TripPlanningService } from './trip-planning.service';
 
 describe('TripPlanningService', () => {
@@ -9,149 +9,118 @@ describe('TripPlanningService', () => {
   const driverId = new Types.ObjectId();
   const vehicleId = new Types.ObjectId();
   const tripId = new Types.ObjectId();
-  const startedAt = new Date(Date.now() + 60 * 60 * 1000);
-  const viewer = {
+  const staff = {
     _id: new Types.ObjectId(),
     role: UserRole.FLEET_ANALYST,
     organization,
-    permissions: [Permission.TRIPS_MANAGE],
+    permissions: [Permission.TRIPS_MANAGE, Permission.TRIPS_VIEW],
   };
-  const row = {
-    _id: tripId,
-    code: 'T-10001',
-    status: TripStatus.PLANNED,
-    startedAt,
-    driver: { _id: driverId, fullName: 'Youssef Nabil' },
-    vehicleId,
-    vehicle: 'Van 1',
-    speedLimitKmh: 55,
-  };
-  const dto = { driverId: driverId.toString(), vehicleId: vehicleId.toString(), startedAt };
+  const driver = { _id: driverId, role: UserRole.DRIVER, organization };
+  const job = { loaded: true, cargoCategory: 'Parcels', weightKg: 200 };
 
-  const planning = { create: vi.fn(), findById: vi.fn(), updatePlanned: vi.fn(), deletePlanned: vi.fn(), findWithDriver: vi.fn() };
-  const counter = { nextCode: vi.fn() };
-  const trips = { findViewableTrip: vi.fn() };
+  const trips = { create: vi.fn(), findOne: vi.fn(), updateOne: vi.fn(), updateMany: vi.fn(), exists: vi.fn() };
+  const recording = { startPlanned: vi.fn(), stop: vi.fn() };
+  const tripsService = { findViewableTrip: vi.fn() };
   const access = { canSeeDriver: vi.fn() };
-  const users = { findDriverInOrganization: vi.fn() };
+  const users = { findById: vi.fn() };
   const vehicles = { requireActive: vi.fn() };
   const organizations = { getById: vi.fn() };
   const service = new TripPlanningService(
-    planning as never,
-    counter as never,
     trips as never,
+    { nextCode: () => Promise.resolve('T-10001') } as never,
+    recording as never,
+    tripsService as never,
     access as never,
     users as never,
     vehicles as never,
     organizations as never,
   );
+  const inA = (organizationType: OrganizationTypes) =>
+    organizations.getById.mockResolvedValue({ _id: organization, organizationType, settings: { speedLimitKmh: 55, fleet: null } });
+  const plan = (extra: object = {}) =>
+    service.plan(staff, planTripSchema.parse({ driverId: driverId.toString(), vehicleId: vehicleId.toString(), ...extra }));
+  const declare = () => service.declare(driver, declareTripSchema.parse({ vehicleId: vehicleId.toString(), declaration: job }));
 
   beforeEach(() => {
     vi.resetAllMocks();
-    planning.create.mockResolvedValue({ _id: tripId });
-    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo: null });
-    planning.updatePlanned.mockResolvedValue({ _id: tripId });
-    planning.deletePlanned.mockResolvedValue({ _id: tripId });
-    planning.findWithDriver.mockResolvedValue(row);
-    counter.nextCode.mockResolvedValue('T-10001');
-    trips.findViewableTrip.mockResolvedValue({ _id: tripId, organization, status: TripStatus.PLANNED });
+    inA(OrganizationTypes.FLEET_COMPANY);
+    trips.create.mockResolvedValue({ _id: tripId });
+    trips.updateOne.mockResolvedValue({});
+    trips.exists.mockResolvedValue(false);
+    tripsService.findViewableTrip.mockResolvedValue({ _id: tripId, driver: driverId });
     access.canSeeDriver.mockResolvedValue(true);
-    users.findDriverInOrganization.mockResolvedValue({ _id: driverId, status: UserStatus.ACTIVE });
+    users.findById.mockResolvedValue({ status: UserStatus.ACTIVE });
     vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', speedLimitKmh: null });
-    organizations.getById.mockResolvedValue({ settings: { speedLimitKmh: 55 } });
   });
 
-  it('plans a trip with the vehicle label and the organization speed limit', async () => {
-    const { data } = await service.plan(viewer, dto);
-    expect(planning.create).toHaveBeenCalledWith({
-      code: 'T-10001',
-      organization,
-      driver: driverId,
-      vehicleId,
-      vehicle: 'Van 1',
+  it('plans a school’s silent mock exam, ready to start', async () => {
+    inA(OrganizationTypes.DRIVING_SCHOOL);
+    expect(await plan({ settings: { alertMode: 'SILENT' } })).toBe(tripId);
+    expect(trips.create.mock.calls[0][0]).toMatchObject({
+      alertMode: AlertMode.SILENT,
+      declarationConfirmed: true,
       speedLimitKmh: 55,
-      startedAt,
-      cargo: null,
+      vehicle: 'Van 1',
+      status: TripStatus.PLANNED,
     });
-    expect(data).toMatchObject({ _id: tripId.toString(), driver: { name: 'Youssef Nabil' } });
   });
 
-  it("uses the vehicle's own speed limit when it has one", async () => {
-    vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', speedLimitKmh: 90 });
-    await service.plan(viewer, dto);
-    expect(planning.create).toHaveBeenCalledWith(expect.objectContaining({ speedLimitKmh: 90 }));
-    expect(organizations.getById).not.toHaveBeenCalled();
+  it('gives a fleet driver a job they have to confirm, never silently', async () => {
+    await plan({ settings: { alertMode: 'SILENT' }, declaration: job });
+    expect(trips.create.mock.calls[0][0]).toMatchObject({
+      alertMode: AlertMode.STANDARD,
+      declarationConfirmed: false,
+      declaration: { cargoCategory: 'Parcels', hazmat: false },
+      declaredBy: staff._id,
+    });
   });
 
-  it.each([
-    ['is outside the viewer’s scope', () => access.canSeeDriver.mockResolvedValue(false)],
-    ['does not exist', () => users.findDriverInOrganization.mockResolvedValue(null)],
-    ['is deactivated', () => users.findDriverInOrganization.mockResolvedValue({ _id: driverId, status: UserStatus.INACTIVE })],
-  ])('refuses a driver who %s, without using up a trip code', async (_case, arrange) => {
-    arrange();
-    await expect(service.plan(viewer, dto)).rejects.toThrow(UnprocessableEntityException);
-    expect(counter.nextCode).not.toHaveBeenCalled();
-    expect(planning.create).not.toHaveBeenCalled();
+  it('refuses a driver out of sight or deactivated', async () => {
+    users.findById.mockResolvedValue({ status: UserStatus.INACTIVE });
+    await expect(plan()).rejects.toMatchObject({ status: 422 });
+    access.canSeeDriver.mockResolvedValue(false);
+    await expect(plan()).rejects.toMatchObject({ status: 404 });
+    expect(trips.create).not.toHaveBeenCalled();
   });
 
-  it('keeps the fields that were not sent', async () => {
-    const cargo = { description: null, weightKg: 300, hazardous: false };
-    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo });
-    const later = new Date(startedAt.getTime() + 60 * 60 * 1000);
-    await service.update(viewer, tripId, { startedAt: later });
-    expect(planning.updatePlanned).toHaveBeenCalledWith(
-      tripId,
-      expect.objectContaining({ driver: driverId, vehicleId, cargo, startedAt: later }),
+  it('lets a fleet driver declare one trip at a time, on a free vehicle', async () => {
+    await declare();
+    expect(trips.create.mock.calls[0][0]).toMatchObject({ origin: TripOrigin.DECLARED, declarationConfirmed: true });
+    trips.exists.mockResolvedValueOnce(true);
+    await expect(declare()).rejects.toMatchObject({ response: { messageKey: 'trips.errors.driverBusy' } });
+    trips.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(declare()).rejects.toMatchObject({ response: { messageKey: 'trips.errors.vehicleBusy' } });
+  });
+
+  it('has no declarations in a driving school', async () => {
+    inA(OrganizationTypes.DRIVING_SCHOOL);
+    await expect(declare()).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('starts for the driver or staff who manage trips, nobody else', async () => {
+    await service.start(driver, tripId);
+    await service.start(staff, tripId);
+    expect(recording.startPlanned).toHaveBeenCalledTimes(2);
+    const reader = { ...staff, permissions: [Permission.TRIPS_VIEW] };
+    await expect(service.start(reader, tripId)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('cancels only planned trips; drivers only the ones they declared', async () => {
+    await expect(service.cancel(driver, tripId)).rejects.toMatchObject({ status: 403 });
+    trips.exists.mockResolvedValue(true);
+    await service.cancel(driver, tripId);
+    expect(trips.updateOne).toHaveBeenCalledWith(
+      { _id: tripId, status: TripStatus.PLANNED },
+      { $set: { status: TripStatus.CANCELLED } },
     );
+    trips.updateOne.mockResolvedValue(null);
+    await expect(service.cancel(staff, tripId)).rejects.toMatchObject({ status: 409 });
   });
 
-  it('removes the cargo with null', async () => {
-    planning.findById.mockResolvedValue({ driver: driverId, vehicleId, startedAt, cargo: { weightKg: 300 } });
-    await service.update(viewer, tripId, { cargo: null });
-    expect(planning.updatePlanned).toHaveBeenCalledWith(tripId, expect.objectContaining({ cargo: null }));
-  });
-
-  it('takes the label and speed limit of a new vehicle', async () => {
-    vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 2', speedLimitKmh: 90 });
-    await service.update(viewer, tripId, { vehicleId: vehicleId.toString() });
-    expect(planning.updatePlanned).toHaveBeenCalledWith(
-      tripId,
-      expect.objectContaining({ vehicleId, vehicle: 'Van 2', speedLimitKmh: 90 }),
-    );
-  });
-
-  it('refuses an unsafe trip with every reason, and writes nothing', async () => {
-    vehicles.requireActive.mockResolvedValue({ _id: vehicleId, label: 'Van 1', maxLoadKg: 500, hazmatApproved: false });
-    const cargo = { description: null, weightKg: 800, hazardous: true };
-    for (const attempt of [service.plan(viewer, { ...dto, cargo }), service.update(viewer, tripId, { cargo })]) {
-      const error = await attempt.catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(UnprocessableEntityException);
-      expect((error as Error).message).toMatch(/500 kg.*vehicle is not approved.*driver is not qualified/);
-    }
-    expect(counter.nextCode).not.toHaveBeenCalled();
-    expect(planning.create).not.toHaveBeenCalled();
-    expect(planning.updatePlanned).not.toHaveBeenCalled();
-  });
-
-  it('answers 409 for a trip that has started, and writes nothing', async () => {
-    trips.findViewableTrip.mockResolvedValue({ _id: tripId, organization, status: TripStatus.RECORDING });
-    await expect(service.update(viewer, tripId, { startedAt })).rejects.toMatchObject({ status: 409 });
-    await expect(service.cancel(viewer, tripId)).rejects.toMatchObject({ status: 409 });
-    expect(planning.updatePlanned).not.toHaveBeenCalled();
-    expect(planning.deletePlanned).not.toHaveBeenCalled();
-  });
-
-  it('answers 409 if the trip starts between the check and the write', async () => {
-    planning.updatePlanned.mockResolvedValue(null);
-    planning.deletePlanned.mockResolvedValue(null);
-    await expect(service.update(viewer, tripId, { startedAt })).rejects.toMatchObject({ status: 409 });
-    await expect(service.cancel(viewer, tripId)).rejects.toMatchObject({ status: 409 });
-  });
-
-  it('DTOs refuse a past start, unknown fields and an empty update', () => {
-    const body = { ...dto, startedAt: startedAt.toISOString() };
-    expect(planTripSchema.safeParse(body).success).toBe(true);
-    expect(planTripSchema.safeParse({ ...body, startedAt: '2020-01-01T00:00:00.000Z' }).success).toBe(false);
-    expect(planTripSchema.safeParse({ ...body, speedLimitKmh: 200 }).success).toBe(false);
-    expect(updatePlannedTripSchema.safeParse({}).success).toBe(false);
+  it('cancels declarations nobody started within two hours', async () => {
+    await service.cancelExpired();
+    const [filter] = trips.updateMany.mock.calls[0];
+    expect(filter).toMatchObject({ status: TripStatus.PLANNED, origin: TripOrigin.DECLARED });
+    expect(Date.now() - filter.declaredAt.$lt.getTime()).toBeCloseTo(2 * 60 * 60 * 1000, -3);
   });
 });

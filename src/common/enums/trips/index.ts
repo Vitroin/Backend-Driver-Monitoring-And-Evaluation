@@ -5,3 +5,4 @@ export * from './speed_limit_source.enum';
 export * from './evaluation_result.enum';
 
 export * from './trip_source.enum';
+export * from './fleet_trip.enum';

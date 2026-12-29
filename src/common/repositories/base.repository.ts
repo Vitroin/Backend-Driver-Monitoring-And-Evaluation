@@ -15,7 +15,11 @@ export abstract class BaseRepository<T> {
     return this.model.findOne(filter, projection).exec();
   }
 
-  async find(filter: QueryFilter<T> = {}, projection?: ProjectionType<T>, options?: QueryOptions<T>): Promise<HydratedDocument<T>[]> {
+  async find(
+    filter: QueryFilter<T> = {},
+    projection?: ProjectionType<T>,
+    options?: QueryOptions<T>,
+  ): Promise<HydratedDocument<T>[]> {
     return this.model.find(filter, projection, options).exec();
   }
 
@@ -25,6 +29,10 @@ export abstract class BaseRepository<T> {
 
   async updateOne(filter: QueryFilter<T>, update: UpdateQuery<T>): Promise<HydratedDocument<T> | null> {
     return this.model.findOneAndUpdate(filter, update, { new: true, runValidators: true }).exec();
+  }
+
+  async updateMany(filter: QueryFilter<T>, update: UpdateQuery<T>): Promise<number> {
+    return (await this.model.updateMany(filter, update).exec()).modifiedCount;
   }
 
   async deleteById(id: string): Promise<HydratedDocument<T> | null> {

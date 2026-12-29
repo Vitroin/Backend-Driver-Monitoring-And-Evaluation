@@ -13,6 +13,10 @@ export const environmentVariablesValidationSchema = z.object({
   MAILER_USERNAME: z.string().nonempty({ message: 'MAILER_USERNAME is required' }),
   MAILER_PASSWORD: z.string().nonempty({ message: 'MAILER_PASSWORD is required' }),
 
+  // Set both when the host blocks SMTP (see deploy/mail)
+  MAIL_RELAY_URL: z.union([z.literal(''), z.url()]).optional(),
+  MAIL_RELAY_TOKEN: z.string().optional(),
+
   JWT_SECRET: z.string().nonempty({ message: 'JWT_SECRET is required' }),
 
   REDIS_HOST: z.string().nonempty({ message: 'REDIS_HOST is required' }),

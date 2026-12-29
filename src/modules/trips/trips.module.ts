@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { AccessModule } from '@modules/access';
 import { FastApiModule } from '@modules/fast-api/fast-api.module';
+import { Incident, IncidentSchema } from '@modules/incidents/incidents.model';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import { Organization, OrganizationSchema } from '@modules/organizations/organization.model';
 import { OrganizationsModule } from '@modules/organizations/organizations.module';
@@ -46,6 +47,9 @@ import { TripMapController } from './trip-map/trip-map.controller';
 import { TripMapService } from './trip-map/trip-map.service';
 import { TripRoutePoint, TripRoutePointSchema } from './trip-map/trip-route-point.model';
 import { TripRouteRepository } from './trip-map/trip-route.repository';
+import { TripsWebController } from './web/trips-web.controller';
+import { TripsWebRepository } from './web/trips-web.repository';
+import { TripsWebService } from './web/trips-web.service';
 
 @Module({
   imports: [
@@ -54,6 +58,8 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
       { name: TripRoutePoint.name, schema: TripRoutePointSchema },
       { name: TripCounter.name, schema: TripCounterSchema },
       { name: TelemetryBatch.name, schema: TelemetryBatchSchema },
+      // Read only, for the lists of the web app
+      { name: Incident.name, schema: IncidentSchema },
       // Read only, for the pass threshold in evaluations
       { name: Organization.name, schema: OrganizationSchema },
     ]),
@@ -77,6 +83,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TripRecordingController,
     ScoringConfigController,
     SystemHealthController,
+    TripsWebController,
   ],
   providers: [
     TripsService,
@@ -98,7 +105,9 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TripProcessingProcessor,
     TripProcessingService,
     SystemHealthService,
+    TripsWebService,
+    TripsWebRepository,
   ],
-  exports: [TripsService, TripStatsService, TripRecordingService, TripMapService],
+  exports: [TripsService, TripsWebService, TripStatsService, TripRecordingService, TripMapService],
 })
 export class TripsModule {}

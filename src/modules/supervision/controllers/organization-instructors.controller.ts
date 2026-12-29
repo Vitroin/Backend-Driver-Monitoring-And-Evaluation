@@ -1,4 +1,4 @@
-import { BaseResponseSchema, CurrentUser } from '@common';
+import { CurrentUser } from '@common';
 import { Permission } from '@common/enums';
 import { PermissionsGuard, RequiredPermissions } from '@modules/access';
 import { requireOrganization } from '@modules/organizations/require-organization';
@@ -16,7 +16,6 @@ export class OrganizationInstructorsController {
   constructor(private readonly supervisionService: SupervisionService) {}
 
   @ApiOperation({ summary: 'Instructors a trainee can be assigned to: the active instructors of the driving school, by name' })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
   @ApiResponse({ status: 403, description: 'Needs DRIVERS_MANAGE; only driving schools have instructors' })
   @Get()
   list(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {

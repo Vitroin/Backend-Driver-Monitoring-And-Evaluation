@@ -10,7 +10,8 @@ import { Supervision, SupervisionSchema } from './supervision.model';
 import { AccessModule } from '@modules/access';
 import { OrganizationDriversController } from './controllers/organization-drivers.controller';
 import { OrganizationInstructorsController } from './controllers/organization-instructors.controller';
-import { DriversController } from './controllers/drivers.controller';
+import { OrganizationManagersController } from './controllers/organization-managers.controller';
+import { TripsModule } from '@modules/trips/trips.module';
 
 @Module({
   imports: [
@@ -18,9 +19,10 @@ import { DriversController } from './controllers/drivers.controller';
     UsersModule,
     OrganizationsModule,
     AccessModule,
+    TripsModule,
     AuthModule,
   ],
-  controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, DriversController],
+  controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, OrganizationManagersController],
   providers: [SupervisionService, SupervisionRepository],
 })
 export class SupervisionModule {}

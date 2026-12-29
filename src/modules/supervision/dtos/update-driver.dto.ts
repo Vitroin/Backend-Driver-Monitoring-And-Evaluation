@@ -1,11 +1,16 @@
-import { calendarDateSchema } from '@common/types';
+import { UserStatus } from '@common/enums';
+import { fullNameSchema, objectIdSchema } from '@common/types';
 import { z } from 'zod';
+import { fleetDriverSchema } from './fleet-driver.schema';
 
-// PATCH /organizations/me/drivers/:driverId. Only the fields sent are changed; null clears the date
+// PATCH /organizations/me/drivers/:driverId. Only the fields sent are changed
 export const updateDriverSchema = z
   .strictObject({
-    licenseExpiresOn: calendarDateSchema.nullable().optional(),
-    hazmatQualified: z.boolean().optional().meta({ description: 'May drive trips with hazardous goods' }),
+    name: fullNameSchema.optional(),
+    instructorId: objectIdSchema.nullable().optional().meta({ description: 'Driving schools only; null = no instructor' }),
+    vehicleId: z.null().optional(), // sent by the web app; a driver's usual vehicle isn't stored yet
+    status: z.enum([UserStatus.ACTIVE, UserStatus.INACTIVE]).optional(),
+    fleet: fleetDriverSchema.optional().meta({ description: 'Fleets only' }),
   })
   .refine((dto) => Object.values(dto).some((value) => value !== undefined), { message: 'Send at least one field' });
 export type UpdateDriverDto = z.infer<typeof updateDriverSchema>;

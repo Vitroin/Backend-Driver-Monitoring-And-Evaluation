@@ -4,9 +4,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import {
   incidentsListQuerySchema,
-  tripsListQuerySchema,
   type IncidentsListQueryDto,
-  type TripsListQueryDto,
 } from './dtos/trips-query.dto';
 import { TRIP_VIEWERS } from '@modules/access';
 import { incidentsListSchema } from './response';
@@ -21,13 +19,6 @@ import { TripsService } from './trips.service';
 @Controller()
 export class ScopedListsController {
   constructor(private readonly tripsService: TripsService) {}
-
-  @ApiOperation({ summary: 'Trips you can see, sorted and paginated, each with the driver name' })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema() })
-  @Get('trips')
-  trips(@CurrentUser() viewer: UserDocument, @Query({ schema: tripsListQuerySchema }) query: TripsListQueryDto) {
-    return this.tripsService.listTrips(viewer, query);
-  }
 
   @ApiOperation({
     summary: 'Incidents you can see (most points first), paginated, plus counts per type',

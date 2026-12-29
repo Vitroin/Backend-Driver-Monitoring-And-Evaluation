@@ -13,8 +13,11 @@ import { mongo, Types } from 'mongoose';
 import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
 import { UserRole, UserStatus } from '@common/enums';
-import type { RegisterDriverDto, UpdateDriverDto } from './dtos';
-import { AccessService, type Viewer } from '@modules/access';
+import type { FleetDriverDto, RegisterDriverDto, UpdateDriverDto } from './dtos';
+import type { RegisteredDriverDto } from './registered-driver.response';
+import type { OrganizationDocument } from '@modules/organizations/organization.model';
+import { TripsWebService } from '@modules/trips/web/trips-web.service';
+import type { UserDocument } from '@modules/users/user.model';
 
 @Injectable()
 export class SupervisionService {
@@ -22,7 +25,7 @@ export class SupervisionService {
     private readonly supervisionsRepository: SupervisionRepository,
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
-    private readonly accessService: AccessService,
+    private readonly tripsWebService: TripsWebService,
     private readonly authService: AuthService,
   ) {}
 
@@ -64,152 +67,166 @@ export class SupervisionService {
 
   /**
    * Registers a driver (a trainee in a driving school) and emails them a setup link. A driving school can give
-   * their instructor, a fleet their managers.
+   * their instructor, a fleet their qualification and managers.
    */
-  async registerDriver(organizationId: Types.ObjectId, dto: RegisterDriverDto) {
-    const organization = await this.organizationsService.getById(organizationId.toString());
-
-    const { _id, organizationType } = organization;
-    if (organizationType === OrganizationTypes.INSURANCE_COMPANY) {
-      throw new ForbiddenException('Insurance companies have no driver registry');
-    }
-    if (dto.instructorId && organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
-      throw new UnprocessableEntityException('An instructor can only be set in a driving school');
-    }
-    if (dto.managerIds.length && organizationType !== OrganizationTypes.FLEET_COMPANY) {
-      throw new UnprocessableEntityException('Managers can only be set in a fleet company');
-    }
-
+  async registerDriver(organizationId: Types.ObjectId, dto: RegisterDriverDto): Promise<RegisteredDriverDto> {
+    const organization = await this.requireRegistry(organizationId);
     // Checked before the driver is created, so a bad id doesn't leave a driver behind
-    const supervisorIds = dto.instructorId ? [dto.instructorId] : dto.managerIds;
-    const supervisors = await this.findSupervisors(_id, EMPLOYEE_ROLES[organizationType], supervisorIds);
-    const instructor = dto.instructorId ? supervisors[0] : null;
-    const managers = instructor ? [] : supervisors;
+    await this.checkSupervisors(organization, dto);
 
     // Creates the driver and sends the setup email (409 if the email is taken)
     const driver = await this.authService.inviteUser({
       fullName: dto.name,
       email: dto.email,
       role: UserRole.DRIVER,
-      organization: _id.toString(),
+      organization: organization._id.toString(),
     });
-
-    if (instructor) await this.supervisionsRepository.replaceInstructor(_id, driver._id, instructor._id);
-    if (managers.length) {
-      await this.supervisionsRepository.assignManagers(_id, driver._id, managers.map((manager) => manager._id));
-    }
-
-    return {
-      message: 'Driver registered',
-      data: { _id: driver._id, name: driver.fullName, email: driver.email, status: driver.status, instructor, managers },
-    };
+    await this.applyDriverFields(organization._id, driver._id, dto);
+    return this.describeDriver(organization, driver._id);
   }
 
-  /** These employees' ids and names, by name; 422 if any isn't an active employee of the organization. */
-  private async findSupervisors(organizationId: Types.ObjectId, role: UserRole, ids: string[]) {
-    if (!ids.length) return [];
-    const employees = await this.usersService.findInOrganization(organizationId, [role], { includeInactive: false });
-    const found = employees.filter((employee) => ids.includes(employee._id.toString()));
-    if (found.length !== ids.length) {
-      throw new UnprocessableEntityException('Instructor or manager not found in this organization');
-    }
-    return found.map((employee) => ({ _id: employee._id, name: employee.fullName }));
-  }
-
-  /** Changes what a driver may drive: their license date and hazardous goods qualification. */
-  async updateDriver(organizationId: Types.ObjectId, driverId: Types.ObjectId, dto: UpdateDriverDto) {
-    const driver = await this.usersService.updateDriver(driverId.toString(), organizationId.toString(), dto);
+  /** Changes a driver's name, access, instructor (driving schools) or qualification and managers (fleets). */
+  async updateDriver(
+    editorId: Types.ObjectId,
+    organizationId: Types.ObjectId,
+    driverId: Types.ObjectId,
+    dto: UpdateDriverDto,
+  ): Promise<RegisteredDriverDto> {
+    const organization = await this.requireRegistry(organizationId);
+    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organizationId.toString());
     if (!driver) throw new NotFoundException('Driver not found in this organization');
-    const { _id, fullName, licenseExpiresOn, hazmatQualified } = driver;
-    return { message: 'Driver updated', data: { _id, name: fullName, licenseExpiresOn, hazmatQualified } };
+    if (dto.status && driver.status === UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new UnprocessableEntityException('This driver has not activated their account yet');
+    }
+    await this.checkSupervisors(organization, dto);
+
+    if (dto.name) {
+      await this.usersService.updateDriver(driverId.toString(), organizationId.toString(), { fullName: dto.name });
+    }
+    if (dto.status && dto.status !== driver.status) {
+      if (dto.status === UserStatus.INACTIVE) {
+        await this.authService.deactivateUser(driverId.toString(), editorId.toString());
+      } else {
+        await this.authService.reactivateUser(driverId.toString());
+      }
+    }
+    await this.applyDriverFields(organizationId, driverId, dto);
+    return this.describeDriver(organization, driverId);
   }
 
-  /**
-   * The organization's driver registry (trainees in a driving school), by name. A driving school gives each
-   * trainee's one instructor; a fleet the managers each driver is assigned to.
-   */
-  async listDrivers(organizationId: Types.ObjectId) {
+  /** The organization's driver registry (trainees in a driving school), by name, each with their figures. */
+  async listDrivers(organizationId: Types.ObjectId): Promise<RegisteredDriverDto[]> {
+    const organization = await this.requireRegistry(organizationId);
+    return this.describeDrivers(organization, await this.usersService.findInOrganization(organizationId, [UserRole.DRIVER]));
+  }
+
+  /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
+  listInstructors(organizationId: Types.ObjectId) {
+    return this.listSupervisors(organizationId, OrganizationTypes.DRIVING_SCHOOL, 'Only driving schools have instructors');
+  }
+
+  /** Managers a driver can be assigned to: the fleet's active analysts, by name. */
+  listManagers(organizationId: Types.ObjectId) {
+    return this.listSupervisors(organizationId, OrganizationTypes.FLEET_COMPANY, 'Only fleets have managers');
+  }
+
+  private async listSupervisors(organizationId: Types.ObjectId, type: OrganizationTypes, otherwise: string) {
+    const organization = await this.organizationsService.getById(organizationId.toString());
+    if (organization.organizationType !== type) throw new ForbiddenException(otherwise);
+    const employees = await this.usersService.findInOrganization(organization._id, [EMPLOYEE_ROLES[type]], {
+      includeInactive: false,
+    });
+    return employees.map((employee) => ({ _id: employee._id.toString(), name: employee.fullName }));
+  }
+
+  private async requireRegistry(organizationId: Types.ObjectId) {
     const organization = await this.organizationsService.getById(organizationId.toString());
     if (organization.organizationType === OrganizationTypes.INSURANCE_COMPANY) {
       throw new ForbiddenException('Insurance companies have no driver registry');
     }
-
-    const drivers = await this.usersService.findInOrganization(organization._id, [UserRole.DRIVER]);
-    const supervisions = await this.supervisionsRepository.findForDrivers(
-      organization._id,
-      drivers.map((driver) => driver._id),
-    );
-
-    // Drivers by id → their supervisors, skipping any whose supervisor account is gone
-    const supervisorsOf = new Map<string, { _id: Types.ObjectId; name: string }[]>();
-    for (const { driver, supervisor } of supervisions) {
-      if (!supervisor) continue;
-      const list = supervisorsOf.get(driver.toString()) ?? [];
-      list.push({ _id: supervisor._id, name: supervisor.fullName });
-      supervisorsOf.set(driver.toString(), list);
-    }
-
-    const isSchool = organization.organizationType === OrganizationTypes.DRIVING_SCHOOL;
-    return {
-      message: 'Drivers',
-      data: drivers.map((driver) => {
-        const supervisors = supervisorsOf.get(driver._id.toString()) ?? [];
-        return {
-          _id: driver._id,
-          name: driver.fullName,
-          email: driver.email,
-          status: driver.status,
-          instructor: isSchool ? (supervisors[0] ?? null) : null, // driving schools: exactly one, or none yet
-          managers: isSchool ? [] : supervisors, // fleets: any number
-          licenseExpiresOn: driver.licenseExpiresOn,
-          hazmatQualified: driver.hazmatQualified,
-          createdAt: driver.get('createdAt') as Date,
-        };
-      }),
-    };
+    return organization;
   }
 
-  /**
-   * The drivers the viewer can see, by name: the whole organization with DRIVERS_VIEW, otherwise only the
-   * drivers assigned to them. The same DriverScope decides which driver dashboards they can open.
-   */
-  async listVisibleDrivers(viewer: Viewer) {
-    const scope = await this.accessService.resolveScope(viewer);
-    if (scope.kind === 'none') return { message: 'Drivers', data: [] };
+  /** 422 unless the fields fit the organization's type and everyone named is an active employee of it. */
+  private async checkSupervisors(
+    { _id, organizationType }: OrganizationDocument,
+    { instructorId, fleet }: Pick<UpdateDriverDto, 'instructorId'> & { fleet?: FleetDriverDto | null },
+  ) {
+    if (instructorId && organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
+      throw new UnprocessableEntityException('An instructor can only be set in a driving school');
+    }
+    if (fleet && organizationType !== OrganizationTypes.FLEET_COMPANY) {
+      throw new UnprocessableEntityException('Managers and qualifications can only be set in a fleet company');
+    }
+    const ids = instructorId ? [instructorId] : (fleet?.managerIds ?? []);
+    if (!ids.length) return;
+    const employees = await this.usersService.findInOrganization(_id, [EMPLOYEE_ROLES[organizationType]], {
+      includeInactive: false,
+    });
+    if (employees.filter((employee) => ids.includes(employee._id.toString())).length !== ids.length) {
+      throw new UnprocessableEntityException('Instructor or manager not found in this organization');
+    }
+  }
 
-    const drivers = await this.usersService.findDrivers(
-      scope.organization,
-      scope.kind === 'drivers' ? scope.drivers : undefined,
-    );
-    return {
-      message: 'Drivers',
-      data: drivers.map((driver) => ({
-        _id: driver._id,
+  /** Saves the instructor or the fleet fields, if they were sent. */
+  private async applyDriverFields(
+    organization: Types.ObjectId,
+    driver: Types.ObjectId,
+    { instructorId, fleet }: Pick<UpdateDriverDto, 'instructorId'> & { fleet?: FleetDriverDto | null },
+  ) {
+    if (instructorId) {
+      await this.supervisionsRepository.replaceInstructor(organization, driver, new Types.ObjectId(instructorId));
+    } else if (instructorId === null) {
+      await this.supervisionsRepository.unassign(organization, driver);
+    }
+    if (fleet) {
+      const { managerIds, ...qualification } = fleet;
+      await this.usersService.updateDriver(driver.toString(), organization.toString(), qualification);
+      await this.supervisionsRepository.unassign(organization, driver);
+      const managers = managerIds.map((id) => new Types.ObjectId(id));
+      if (managers.length) await this.supervisionsRepository.assignManagers(organization, driver, managers);
+    }
+  }
+
+  private async describeDriver(organization: OrganizationDocument, driverId: Types.ObjectId) {
+    const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organization._id.toString());
+    if (!driver) throw new NotFoundException('Driver not found in this organization');
+    const [described] = await this.describeDrivers(organization, [driver]);
+    return described;
+  }
+
+  /** The web app's RegisteredDriverDto of each driver. */
+  private async describeDrivers(
+    { _id, organizationType }: OrganizationDocument,
+    drivers: UserDocument[],
+  ): Promise<RegisteredDriverDto[]> {
+    const ids = drivers.map((driver) => driver._id);
+    const [supervisions, figures] = await Promise.all([
+      this.supervisionsRepository.findForDrivers(_id, ids),
+      this.tripsWebService.driverFigures(_id, ids),
+    ]);
+    const isSchool = organizationType === OrganizationTypes.DRIVING_SCHOOL;
+    return drivers.map((driver) => {
+      // Skips a supervisor whose account is gone
+      const supervisors = supervisions.flatMap(({ driver: id, supervisor }) =>
+        supervisor && id.equals(driver._id) ? [{ _id: supervisor._id.toString(), name: supervisor.fullName }] : [],
+      );
+      const { longTermScore, riskLevel, tripCount, lastTripAt } = figures.get(driver._id.toString())!;
+      return {
+        _id: driver._id.toString(),
         name: driver.fullName,
         email: driver.email,
         status: driver.status,
-        createdAt: driver.get('createdAt') as Date,
-      })),
-    };
-  }
-
-  
-  /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
-  async listInstructors(organizationId: Types.ObjectId) {
-    const organization = await this.organizationsService.getById(organizationId.toString());
-    if (organization.organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
-      throw new ForbiddenException('Only driving schools have instructors');
-    }
-
-    const instructors = await this.usersService.findInOrganization(
-      organization._id,
-      [EMPLOYEE_ROLES[OrganizationTypes.DRIVING_SCHOOL]],
-      { includeInactive: false },
-    );
-    return {
-      message: 'Instructors',
-      data: instructors.map((instructor) => ({ _id: instructor._id, name: instructor.fullName })),
-    };
+        instructor: isSchool ? (supervisors[0] ?? null) : null, // driving schools: exactly one, or none yet
+        vehicle: null,
+        fleet: isSchool
+          ? null
+          : { licenseExpiresOn: driver.licenseExpiresOn, hazmatQualified: driver.hazmatQualified, managers: supervisors },
+        employeeAccount: false, // an account here is either an employee or a driver
+        summary: { longTermScore, riskLevel, tripCount, lastTripAt },
+        createdAt: (driver.get('createdAt') as Date).toISOString(),
+      };
+    });
   }
 
   /** Removes the driver's supervision in this organization; without a supervisor, removes all of them. */

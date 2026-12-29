@@ -8,7 +8,7 @@ import { riskForScore, roundToOneDecimal } from './helpers/trip-scoring';
 import type { AccelerationPointDto, IncidentsListDto, SpeedPointDto, SteeringPointDto, TripOverallDto, TripTotalsDto } from './response';
 import { TripsRepository } from './trips.repository';
 import { AccessService, canViewTrips, effectivePermissions, inScope, scopeMatch, type Viewer } from '@modules/access';
-import type { IncidentsListQueryDto, TripsListQueryDto } from './dtos/trips-query.dto';
+import type { IncidentsListQueryDto } from './dtos/trips-query.dto';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import type { ReviewEventDto } from './dtos/review-event.dto';
 
@@ -226,20 +226,6 @@ export class TripsService {
     return driverId;
   }
 
-  /** Trips the viewer can see across their scope (or one driver in it), sorted and paginated. */
-  async listTrips(viewer: Viewer, { driverId, ...query }: TripsListQueryDto) {
-    const match = await this.listMatch(viewer, driverId);
-    const tripIds = query.eventType && (await this.incidentsService.findTripIds(match, query.eventType));
-    const { trips, total } = await this.tripsRepository.listTrips(match, { ...query, tripIds });
-    return {
-      message: 'Trips',
-      data: {
-        trips,
-        pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) },
-      },
-    };
-  }
-
   /** Incidents across the viewer's scope (or one driver or vehicle in it), paginated, each with the driver's name. */
   async listIncidents(
     viewer: Viewer,
@@ -265,7 +251,7 @@ export class TripsService {
    * The filter for a list: the viewer's DriverScope, narrowed to one driver if asked (404 if that driver isn't
    * visible). Staff need TRIPS_VIEW; drivers always see only themselves.
    */
-  private async listMatch(viewer: Viewer, driverId?: string): Promise<Record<string, unknown>> {
+  async listMatch(viewer: Viewer, driverId?: string): Promise<Record<string, unknown>> {
     if (!canViewTrips(viewer)) {
       throw new ForbiddenException('Needs trips_view');
     }

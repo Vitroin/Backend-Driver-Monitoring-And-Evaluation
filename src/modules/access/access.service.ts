@@ -28,6 +28,11 @@ export class AccessService {
     return { kind: 'drivers', drivers, organization: viewer.organization };
   }
 
+  /** The drivers assigned to this manager in the organization. */
+  findAssignedDrivers(manager: Types.ObjectId, organization: Types.ObjectId): Promise<Types.ObjectId[]> {
+    return this.supervisionRepository.findDriverIds(manager, organization);
+  }
+
   /** Is this driver inside the viewer's scope? For a whole-organization scope, the id must be a driver of that organization. */
   async canSeeDriver(viewer: Viewer, driverId: Types.ObjectId): Promise<boolean> {
     const scope = await this.resolveScope(viewer);

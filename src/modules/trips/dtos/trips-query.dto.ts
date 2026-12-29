@@ -1,4 +1,4 @@
-import { IncidentType, ReviewStatus, TripStatus } from '@common/enums';
+import { ReviewStatus } from '@common/enums';
 import { objectIdSchema } from '@common/types';
 import { myIncidentsQuerySchema } from '@modules/incidents/dtos/my-incidents.query';
 import { z } from 'zod';
@@ -17,28 +17,6 @@ export const driverIdSchema = z.union([z.literal('me'), objectIdSchema]);
 // /drivers/:driverId/...
 export const driverParamSchema = z.object({ driverId: driverIdSchema });
 export type DriverParam = z.infer<typeof driverParamSchema>;
-
-export const TRIP_SORTS = ['startedAt', '-startedAt', 'score', '-score'] as const;
-export type TripSort = (typeof TRIP_SORTS)[number];
-
-// GET /trips
-export const tripsListQuerySchema = z
-  .strictObject({
-    driverId: driverIdSchema.optional().meta({
-      description: 'Drivers always get their own trips; organization staff can narrow the list to one driver',
-    }),
-    vehicleId: objectIdSchema.optional().meta({ description: 'Only trips with this vehicle' }),
-    status: z.enum(TripStatus).optional(),
-    eventType: z.enum(IncidentType).optional().meta({ description: 'Only trips with at least one incident of this type' }),
-    from: dateTimeSchema,
-    to: dateTimeSchema,
-    include: z.enum(['incidents']).optional().meta({ description: "Embed each trip's incidents" }),
-    sort: z.enum(TRIP_SORTS).default('-startedAt'),
-    page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-  })
-  .refine(fromBeforeTo, fromBeforeToError);
-export type TripsListQueryDto = z.infer<typeof tripsListQuerySchema>;
 
 // GET /incidents
 export const incidentsListQuerySchema = myIncidentsQuerySchema.extend({

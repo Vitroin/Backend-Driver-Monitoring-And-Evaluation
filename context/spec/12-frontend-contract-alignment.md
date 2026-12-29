@@ -15,16 +15,17 @@ Real web app, NestJS, FastAPI, MongoDB and Redis.
 | Visitor: sign-up, sign-in, invitation, password reset | Works |
 | Independent driver: rides, notifications, settings | Works |
 | Administrator: health, organizations, users, scoring, notifications, settings | Works |
-| Owners of a school, fleet or insurer | Can activate, sign in, and use settings and notifications |
+| Owner of a driving school: dashboard, trainees, trips, employees, vehicles, driving standards | Works, empty and with data |
+| Owners of a fleet or insurer | Can activate, sign in, and use settings and notifications |
 
 These pages still fail:
 
 | Pages | Missing or different here |
 |---|---|
-| Every organization: employees, vehicles, organization settings | Same routes, other response shape |
-| Drivers (fleets) | `GET /organizations/me/managers` |
-| School dashboard, trips | `GET /events`; `GET /trips` has another shape |
-| Fleet overview, drivers, exceptions, insights | `/fleet/exceptions`, `/fleet/insights`; other query parameters on `/fleet/overview`, `/fleet/drivers`, `/trips` |
+| Every organization: removing an employee | `DELETE /organizations/me/employees/:id` |
+| Planning a trip, one trip's page and report | `POST /trips` has another shape and vehicles have no device yet; `GET /trips/:id`, `/trips/:id/events`, `/signals`, `/report` |
+| Fleets: adding or changing a vehicle | `POST` and `PATCH /vehicles` don't take the `fleet` profile |
+| Fleet overview, drivers, exceptions, insights | `/fleet/exceptions`, `/fleet/insights`; other query parameters on `/fleet/overview`, `/fleet/drivers` |
 | Insurance overview, applicants, assessments, claims, policies | `/insurance/applicants`, `/insurance/assessments`; other query parameters on `/insurance/claims` |
 
 The pages of an organization's own drivers and employees were not checked.

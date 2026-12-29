@@ -690,13 +690,16 @@ Legend for the Access column:
 | GET | `/organizations/me` | User | The logged-in user's organization: id, name, type, settings |
 | PATCH | `/organizations/me/settings` | `settings_manage` | Set `passThreshold` and `speedLimitKmh` |
 | GET | `/organizations/me/employees` | `employees_manage` | Employees by name, with status and permissions |
+| POST | `/organizations/me/employees` | `employees_manage` | Invite `{ name, email, role, permissions }` and email a setup link. Only permissions you hold |
+| PATCH | `/organizations/me/employees/:employeeId` | `employees_manage` | Change `name`, `permissions` or `status` (`active`, `inactive`) |
 | PUT | `/organizations/me/employees/:employeeId/permissions` | `employees_manage` | Replace an employee's permissions. Takes effect on their next request. |
 | POST | `/organizations/me/employees/:employeeId/invitation` | `employees_manage`, 5/min | Resend the activation email (409 if already activated) |
 | GET | `/organizations/me/drivers` | `drivers_manage` | The driver registry, by name: each driver with their instructor (schools) or managers (fleets), license date and hazmat qualification. 403 for insurers. |
-| POST | `/organizations/me/drivers` | `drivers_manage` | Register a driver `{ name, email, instructorId?, managerIds? }` and email a setup link. 409 if the email is taken; 422 for a supervisor who is not found, is deactivated, or is given in the wrong organization type. |
-| PATCH | `/organizations/me/drivers/:driverId` | `drivers_manage` | Set `licenseExpiresOn` and `hazmatQualified` |
+| POST | `/organizations/me/drivers` | `drivers_manage` | Register a driver `{ name, email, instructorId?, fleet? }` and email a setup link. `fleet` is `{ licenseExpiresOn, hazmatQualified, managerIds }`. 409 if the email is taken; 422 for a supervisor who is not found or fields of the other organization type |
+| PATCH | `/organizations/me/drivers/:driverId` | `drivers_manage` | Change `name`, `status`, `instructorId` (schools) or `fleet` (fleets) |
 | POST | `/organizations/me/drivers/:driverId/invitation` | `drivers_manage`, 5/min | Resend the setup email (409 if already activated) |
 | GET | `/organizations/me/instructors` | `drivers_manage` | Active instructors a trainee can be assigned to (driving schools only) |
+| GET | `/organizations/me/managers` | `drivers_manage` | Active managers a driver can be assigned to (fleets only) |
 
 ### Supervision — `/supervisions`
 
@@ -766,7 +769,9 @@ These routes serve both drivers and staff. Staff need `trips_view` (except for `
 | Method | Path | Returns |
 | --- | --- | --- |
 | GET | `/drivers` | The drivers a staff member can see, by name (not for drivers) |
-| GET | `/trips?driverId&vehicleId&status&eventType&from&to&include=incidents&sort&page&limit` | Trips across the scope, each with the driver's name. `sort` is `startedAt` or `score`, with `-` for descending (default `-startedAt`). |
+| GET | `/trips?q&driverId&managerId&vehicleId&status&eventType&from&to&sort&page&limit` | Trips across the scope, as `{ data, meta }`. `sort` is `startedAt`, `score.value`, `metrics.distanceM` or `metrics.durationSec`, with `-` for descending; `from` and `to` are days |
+| GET | `/events?limit&minSeverity&driverId&from` | The incidents that cost points, most points first |
+| GET | `/drivers/:driverId/scores` | Summary, score history and points lost per incident type |
 | GET | `/incidents?driverId&vehicleId&tripId&reviewStatus&disputed=true&sinceDays&severity&page&limit` | Incidents across the scope, most points first, with counts per type. `reviewStatus=pending` gives the ones waiting for a review. |
 | GET | `/drivers/:driverId/totals` | The same data as `/trips/totals` |
 | GET | `/drivers/:driverId/trips` | The same as `/trips/filteredTrips` |
@@ -1230,7 +1235,7 @@ If port 3000 is in use (for example by `bun run r`), set `API_PORT` to another p
 
 - [ ] **Remove the super admin bypass in `RolesGuard` before release.** It is kept on purpose for testing today.
 - [ ] `GET /organizations/me` has no role or permission check; it is harmless (own organization only) but should be decided explicitly.
-- [ ] **Staff review comments reach the driver.** `/trips/filteredTrips`, `/drivers/me/trips` and `/trips?include=incidents` return each incident as stored, including `review.comment`, which is meant for staff only.
+- [ ] **Staff review comments reach the driver.** `/trips/filteredTrips` and `/drivers/me/trips` return each incident as stored, including `review.comment`, which is meant for staff only.
 - [ ] The `createNotification` socket event lets any client create notifications for any user. Notifications should only be created inside the server.
 - [ ] `POST /auth/invite` accepts an organization that does not exist, a role that does not fit the organization type, and a second super admin.
 - [ ] The count of wrong OTP guesses is not atomic: many guesses at the same moment do not lock the code. The 5/min limit per IP reduces the risk.

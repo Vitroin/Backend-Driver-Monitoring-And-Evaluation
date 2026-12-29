@@ -10,7 +10,6 @@ Close the known gaps before anyone outside the team uses the API. What is alread
 
 - [ ] Remove the super admin bypass in `RolesGuard`
 - [ ] Stop `review.comment` reaching drivers through `/trips/filteredTrips`, `/drivers/me/trips` and
-      `/trips?include=incidents`
 - [ ] Remove the `createNotification` socket event (with [03](03-notifications.md))
 - [ ] `POST /auth/invite`: refuse an unknown organization, a role that doesn't fit its type, and a second
       super admin

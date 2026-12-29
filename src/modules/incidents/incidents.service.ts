@@ -6,7 +6,7 @@ import { IncidentsRepository } from './incidents.repository';
 import type { IncidentRow, TripIncidentFilter } from './incidents.types';
 import type { IncidentsOverviewDto } from './response/incidents-overall.response';
 import type { MyIncidentsQueryDto } from './dtos/my-incidents.query';
-import type { IncidentReview } from './incidents.model';
+import type { Incident, IncidentReview } from './incidents.model';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
@@ -104,6 +104,11 @@ export class IncidentsService {
   // Used by TripsService.reviewEvent, which re-scores the trip afterwards
   setReview(id: Types.ObjectId, review: IncidentReview, disputeReply?: string | null) {
     return this.incidentsRepository.setReview(id, review, disputeReply);
+  }
+
+  /** The incidents found in a trip, when it is processed. */
+  createMany(incidents: Partial<Incident>[]): Promise<void> {
+    return this.incidentsRepository.createMany(incidents);
   }
 
   countedSummary(tripId: Types.ObjectId) {

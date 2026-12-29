@@ -58,6 +58,30 @@ export class IncidentDispute {
 
 const IncidentDisputeSchema = SchemaFactory.createForClass(IncidentDispute);
 
+@Schema({ _id: false })
+export class IncidentPenalty {
+  @Prop({ type: Number, required: true })
+  risk: number;
+
+  @Prop({ type: Number, required: true })
+  frequency: number;
+
+  @Prop({ type: Number, required: true })
+  duration: number;
+
+  @Prop({ type: Number, required: true })
+  severity: number;
+
+  @Prop({ type: Number, required: true })
+  correlation: number;
+}
+
+const IncidentPenaltySchema = SchemaFactory.createForClass(IncidentPenalty);
+
+function organizationIsMissing(this: { organization?: unknown }) {
+  return this.organization === undefined;
+}
+
 /*
  * One event detected during a trip (e.g. harsh braking, eye closure).
  * The trip report is built from these: event counts per type, points lost per category and the top events.
@@ -86,9 +110,10 @@ export class Incident {
   @Prop({ required: true })
   occurredAt: Date;
 
-  // Copied from the trip, so an organization's incidents can be queried without going through its trips
-  @Prop({ type: SchemaTypes.ObjectId, ref: 'Organization', required: true })
-  organization: Types.ObjectId;
+  // Copied from the trip, so an organization's incidents can be queried without going through its trips.
+  // null for an independent driver; it must be said, so it can't be forgotten for the others
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'Organization', required: [organizationIsMissing, 'organization is required'] })
+  organization: Types.ObjectId | null;
 
   // Where the vehicle was when the event was detected; null without a GPS fix,
   // so the incident is still shown on the timeline but not placed on the map
@@ -109,6 +134,25 @@ export class Incident {
   // Stored as a positive number; the report shows it as -5.6
   @Prop({ required: true, min: 0 })
   pointsDeducted: number;
+
+  // 0 when it wasn't recorded
+  @Prop({ type: Number, default: 0, min: 0 })
+  durationMs: number;
+
+  // false = a second measurement did not agree, so it costs no points (SRS FR-DAC-05)
+  @Prop({ type: Boolean, default: true })
+  verified: boolean;
+
+  // How strong it was, and from where it counts: m/s², or km/h for speeding. null when it wasn't recorded
+  @Prop({ type: Number, default: null })
+  peak: number | null;
+
+  @Prop({ type: Number, default: null })
+  threshold: number | null;
+
+  // What pointsDeducted was multiplied from (SRS §8.2); null for incidents from before this was stored
+  @Prop({ type: IncidentPenaltySchema, default: null })
+  penalty: IncidentPenalty | null;
 
   // A FALSE_POSITIVE event no longer counts toward the trip's score
   @Prop({ type: IncidentReviewSchema, default: () => ({}) })

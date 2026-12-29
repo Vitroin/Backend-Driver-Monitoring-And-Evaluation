@@ -25,7 +25,7 @@ export class TripRecordingService {
     if (trip.status !== TripStatus.PLANNED) this.throwNotPlanned();
 
     const startedAt = new Date();
-    if (trip.vehicleId) {
+    if (trip.vehicleId && trip.organization) {
       const vehicle = await this.vehiclesService.requireActive(trip.organization, trip.vehicleId.toString());
       const problems = safetyProblems({ driver, vehicle, cargo: trip.cargo, startedAt });
       if (problems.length) throw new UnprocessableEntityException(problems.join('. '));
@@ -53,7 +53,7 @@ export class TripRecordingService {
   }
 
   /** Starts recording now. 409 while the driver's previous trip is still recording. */
-  async start(trip: Pick<Trip, 'driver' | 'organization' | 'vehicle' | 'speedLimitKmh'>) {
+  async start(trip: Pick<Trip, 'driver' | 'organization' | 'vehicle' | 'speedLimitKmh'> & Partial<Pick<Trip, 'source'>>) {
     const code = await this.tripCounterRepository.nextCode();
     return this.oneAtATime(() =>
       this.tripRecordingRepository.create({

@@ -94,6 +94,10 @@ export class IncidentsRepository extends BaseRepository<Incident> {
     return result; // $facet always returns exactly one document, even when nothing matched
   }
 
+  async createMany(incidents: Partial<Incident>[]): Promise<void> {
+    await this.incidentModel.insertMany(incidents);
+  }
+
   // A trip's incidents, oldest first, optionally only one type and/or severity (used by the trip map)
   findByTrip(tripId: string | Types.ObjectId, { eventType, severity, driver }: TripIncidentFilter = {}) {
     const filter: QueryFilter<Incident> = { trip: tripId };
@@ -103,7 +107,7 @@ export class IncidentsRepository extends BaseRepository<Incident> {
 
     return this.incidentModel
       .find(filter)
-      .select('trip type severity occurredAt location speedKmh clipUrl pointsDeducted review')
+      .select('trip type severity occurredAt location speedKmh clipUrl pointsDeducted review durationMs verified peak threshold penalty')
       .sort({ occurredAt: 1 })
       .lean<IncidentRow[]>()
       .exec();

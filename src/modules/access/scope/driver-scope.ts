@@ -16,10 +16,16 @@ export function scopeMatch(scope: DriverScope): Record<string, unknown> {
   return { organization: scope.organization, driver: { $in: scope.drivers } };
 }
 
-/** Is this row (trip, incident...) visible in this scope? */
-export function inScope(scope: DriverScope, row: { driver: Types.ObjectId; organization: Types.ObjectId }): boolean {
+/**
+ * Is this row (trip, incident...) visible in this scope? Rows without an organization, an independent driver's, never
+ * are: their own module shows them to their driver only.
+ */
+export function inScope<T extends { driver: Types.ObjectId; organization: Types.ObjectId | null }>(
+  scope: DriverScope,
+  row: T,
+): row is T & { organization: Types.ObjectId } {
   if (scope.kind === 'none') return false;
-  if (!row.organization.equals(scope.organization)) return false;
+  if (!row.organization?.equals(scope.organization)) return false;
   if (scope.kind === 'organization') return true;
   return scope.drivers.some((d) => d.equals(row.driver));
 }

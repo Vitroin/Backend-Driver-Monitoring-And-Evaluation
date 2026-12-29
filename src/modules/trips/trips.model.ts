@@ -1,4 +1,4 @@
-import { EvaluationResult, TripRisk, TripStatus } from '@common/enums';
+import { EvaluationResult, IncidentType, TripRisk, TripSource, TripStatus } from '@common/enums';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Organization } from '@modules/organizations/organization.model';
 import { User } from '@modules/users/user.model';
@@ -40,6 +40,21 @@ export class TripCargo {
 }
 export const TripCargoSchema = SchemaFactory.createForClass(TripCargo);
 
+/** Which incidents a trip was checked for, so "none found" is never confused with "not measured". */
+@Schema({ _id: false })
+export class TripDetection {
+  // The thresholds that were used
+  @Prop({ required: true, type: String })
+  parametersVersion: string;
+
+  @Prop({ type: [String], enum: IncidentType, default: [] })
+  evaluated: IncidentType[];
+
+  @Prop({ type: [String], enum: IncidentType, default: [] })
+  notEvaluated: IncidentType[];
+}
+export const TripDetectionSchema = SchemaFactory.createForClass(TripDetection);
+
 @Schema()
 export class TripSpeeds {
   time: string;
@@ -56,6 +71,10 @@ export class TripAcclerations {
 export class TripSteerings {
   time: string;
   steeringWheelAngle: number;
+}
+
+function organizationIsMissing(this: { organization?: unknown }) {
+  return this.organization === undefined;
 }
 
 /*
@@ -78,9 +97,17 @@ export class Trip {
   // Virtual, populated from Incident.trip (see TripSchema.virtual below)
   incidents?: Incident[];
 
-  // Copied from the driver so an organization's trips can be listed with one query
-  @Prop({ type: SchemaTypes.ObjectId, ref: Organization.name, required: true })
-  organization: Types.ObjectId;
+  // Copied from the driver so an organization's trips can be listed with one query.
+  // null for an independent driver; it must be said, so it can't be forgotten for the others
+  @Prop({ type: SchemaTypes.ObjectId, ref: Organization.name, required: [organizationIsMissing, 'organization is required'] })
+  organization: Types.ObjectId | null;
+
+  @Prop({ type: String, enum: TripSource, default: TripSource.CAR })
+  source: TripSource;
+
+  // null until the trip was checked for incidents
+  @Prop({ type: TripDetectionSchema, default: null })
+  detection: TripDetection | null;
 
   // The vehicle's label when the trip was planned, so a rename doesn't change old reports
   @Prop({ required: true })

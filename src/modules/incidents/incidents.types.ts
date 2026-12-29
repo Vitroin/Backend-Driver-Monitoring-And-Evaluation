@@ -6,7 +6,8 @@ import { Incident } from './incidents.model';
 export type IncidentRow = Pick<
   Incident,
   'trip' | 'driver' | 'type' | 'severity' | 'occurredAt' | 'location' | 'speedKmh' | 'clipUrl' | 'pointsDeducted' | 'review' | 'dispute'
-> & { _id: Types.ObjectId; driverName?: string | null };
+> &
+  Partial<Pick<Incident, 'durationMs' | 'verified' | 'peak' | 'threshold' | 'penalty'>> & { _id: Types.ObjectId; driverName?: string | null };
 
 // What findOverview returns: the top incidents + counts for all matching incidents
 export type IncidentOverview = {

@@ -16,7 +16,8 @@ const DEFAULT_PASS_THRESHOLD = 75;
 
 const EVALUATION_FIELDS = 'code status startedAt score organization decision';
 
-type EvaluationRow = Pick<Trip, 'code' | 'status' | 'startedAt' | 'score' | 'organization'> & {
+type EvaluationRow = Pick<Trip, 'code' | 'status' | 'startedAt' | 'score'> & {
+  organization: Types.ObjectId; // evaluations are for organizations' trips only
   _id: Types.ObjectId;
   decision: {
     result: EvaluationResult;

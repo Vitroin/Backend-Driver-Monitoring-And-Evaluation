@@ -20,6 +20,8 @@ const epochMs = z.number().int().positive().max(8_640_000_000_000_000);
 // null = the sensor gave no reading. Every field must be sent, so a missing sensor is never mistaken for 0
 const reading = (min: number, max: number) => z.number().min(min).max(max).nullable();
 
+// From an independent driver's phone, accelXMs2 and accelYMs2 are level with the ground but point in any direction:
+// the phone doesn't know how it lies in the car, so the analysis works out which way is forward.
 const telemetrySampleSchema = z
   .strictObject({
     recordedAt: epochMs.meta({ description: 'Milliseconds since 1970, UTC' }),

@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AccessModule } from '@modules/access';
+import { FastApiModule } from '@modules/fast-api/fast-api.module';
 import { IncidentsModule } from '@modules/incidents/incidents.module';
 import { Organization, OrganizationSchema } from '@modules/organizations/organization.model';
 import { OrganizationsModule } from '@modules/organizations/organizations.module';
@@ -55,6 +56,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     ]),
     BullModule.registerQueue({ name: TRIP_PROCESSING_QUEUE }),
     IncidentsModule,
+    FastApiModule,
     AccessModule,
     TransactionsModule,
     OrganizationsModule,

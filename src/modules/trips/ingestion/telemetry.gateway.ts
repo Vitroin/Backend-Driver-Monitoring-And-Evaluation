@@ -32,7 +32,7 @@ class AckExceptionFilter implements ExceptionFilter {
 }
 
 /**
- * Socket.IO namespace /telemetry: the driver's phone passes on what the car recorded.
+ * Socket.IO namespace /telemetry: the driver's phone sends what the car's unit or its own sensors recorded.
  * Every message is acknowledged with `{ ok: true, … }` or `{ ok: false, status, message }`. The global guards check
  * the token on every message, so a phone whose token expired gets a 401, refreshes it and connects again.
  *
@@ -40,7 +40,7 @@ class AckExceptionFilter implements ExceptionFilter {
  */
 @SkipThrottle()
 @UseFilters(new AckExceptionFilter())
-@AllowedRoles([UserRole.DRIVER])
+@AllowedRoles([UserRole.DRIVER, UserRole.INDEPENDENT_DRIVER])
 @WebSocketGateway({ namespace: 'telemetry' })
 export class TelemetryGateway implements OnGatewayInit {
   constructor(private readonly telemetryService: TelemetryService) {}

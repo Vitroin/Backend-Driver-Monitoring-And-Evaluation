@@ -4,6 +4,9 @@ import { ConfigNames } from '@config';
 import { getFetch } from './helpers';
 import { fastapiEndpoints } from '@common/constant/fastApi';
 
+/** Called by a background job, for hours of readings at once. */
+const ANALYSIS_TIMEOUT_MS = 120_000;
+
 @Injectable()
 export class FastApiService {
   private readonly baseUrl: string;
@@ -17,6 +20,15 @@ export class FastApiService {
   async FastApiHealthCheck() {
     const response = await getFetch(this.baseUrl, this.serviceToken, fastapiEndpoints.healthCheck, 'GET');
     if (!response.ok) throw new Error(`Failed to connect to FastAPI: ${response.status} ${response.statusText}`);
+
+    return response.json();
+  }
+
+  /** Finds the incidents in a ride. The caller checks the answer against its schema. */
+  async analyzeTrip(ride: object): Promise<unknown> {
+    const { analyzeTrip } = fastapiEndpoints;
+    const response = await getFetch(this.baseUrl, this.serviceToken, analyzeTrip, 'POST', ride, ANALYSIS_TIMEOUT_MS);
+    if (!response.ok) throw new Error(`FastAPI could not analyze the trip: ${response.status} ${await response.text()}`);
 
     return response.json();
   }

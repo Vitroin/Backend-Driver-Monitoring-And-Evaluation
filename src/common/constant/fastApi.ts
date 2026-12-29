@@ -4,4 +4,5 @@ export const fastapiEndpoints = {
   whatWentWell: '/coach/whatWentWell',
   whatToImprove: '/coach/whatToImprove',
   recommendations: '/coach/recommendations',
+  analyzeTrip: '/analysis/trip',
 }

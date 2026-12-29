@@ -15,18 +15,18 @@ The resume point. Read this first, update it last
 |---|---|---|
 | Platform, auth, organizations, supervision | Done | Hardening: [06](spec/06-security-hardening.md) |
 | Vehicles, trip planning, evaluations, event review | Done | |
-| Fleet figures, defects | Done | |
-| Insurance clients, claims | Done | Extras: [10](spec/10-insurance-extras.md) |
+| Fleet figures, exceptions, company policies | Done | |
+| Insurance applicants, assessments, policies, claims | Done | Extras: [10](spec/10-insurance-extras.md) |
 | Driver dashboards, trip map, PDF report | Done | Real data needs 01 and 02 |
 | [01 Trip ingestion](spec/01-trip-ingestion.md) | Partial | Built and tested on a running server; needs the car, and rules for abandoned trips |
-| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Partial | Phone rides get incidents and a score; car trips are only measured |
+| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Partial | Trips recorded by phone are scored; trips from a unit in the car are only measured |
 | [14 Independent drivers](spec/14-independent-drivers.md) | Done, needs real drives | Calibrate the thresholds with real rides |
 | [03 Notifications](spec/03-notifications.md) | Partial | Storage and gateway exist; nothing emits |
 | [04 Event video clips](spec/04-event-video-clips.md) | Not started | |
 | [05 AI coaching](spec/05-ai-coaching.md) | Partial | Proxy exists; FastAPI returns placeholders |
 | [06 Security hardening](spec/06-security-hardening.md) | Partial | |
 | [07 Test suite and CI](spec/07-test-suite-and-ci.md) | Partial | All tests pass; CI is left |
-| [12 Frontend contract alignment](spec/12-frontend-contract-alignment.md) | Not started | The web app still runs on its mock |
+| [12 Frontend contract alignment](spec/12-frontend-contract-alignment.md) | Done | |
 
 ## Verified baseline
 
@@ -34,7 +34,7 @@ Measured 2026-12-29. A new failure against this is yours to fix.
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | **66 files, 452 tests, all passed** |
+| `npx vitest run` | **58 files, 403 tests, all passed** |
 | `npx tsc --noEmit --incremental false` | No errors |
 | `npx oxlint src/ test/` | Has pre-existing warnings (unused imports, empty files); compare before and after your change |
 | `npx nest build` | Succeeds |
@@ -56,6 +56,25 @@ Taken from the README and code; the reasons are there.
 - The AI service is a separate FastAPI app called over HTTP with a shared token.
 
 ## Session notes
+
+### 2026-12-29 (continued): everything the web app's pages need
+
+**Done:** planning, declaring and recording trips by phone; one trip with its report and PDF; removing employees; fleet
+vehicles, policies, exceptions, comparison and insights; the insurer's applicants, assessments, policies and claims;
+notifications; data export.
+
+**Replaced:** the old `/insurance/clients`, `/me/insurance/offer`, `/defects` and `/fleet/vehicles` routes and the upload of
+claim photos. No page used them. Old `insuranceclients` and `claims` documents are ignored.
+
+**Decisions:** no unit exists for the car, so the driver's phone records every trip. Broken fleet rules raise flags for the
+managers instead of refusing the trip, as in the web app's contract.
+
+**Checked** on a throwaway database: every route as all 9 roles and without a login (4,350 requests, no 5xx); another
+organization's ids refused; the school, fleet and insurance flows; and every page in Chrome. Found there and fixed: the PDF
+ignored the language on screen and lost the spaces after numbers in Arabic; a vehicle looked unused when another manager's
+driver drove it.
+
+**Not verified:** a real phone in a real car.
 
 ### 2026-12-29 (continued): full backend test
 

@@ -1,6 +1,6 @@
 # 10 Insurance extras
 
-**Status:** Not started · **Priority:** P3 · **Requirements:** FR-WEB-12, FR-WEB-14
+**Status:** Partial · **Priority:** P3 · **Requirements:** FR-WEB-12, FR-WEB-14
 
 ## Goal
 
@@ -14,8 +14,8 @@ The flow from registration to a one-year policy and claims works (`modules/insur
 
 - [ ] Notify the client about offers and decisions, and the insurer about answers (needs [03](03-notifications.md))
 - [ ] Cancel a policy
-- [ ] Renew a policy
-- [ ] Remove uploaded files never attached to a claim
+- [x] Renew a policy: the insurer asks for a renewal assessment
+- [ ] Photos and videos of an accident (removed: the web app has no page for them)
 - [ ] An AI suggestion that helps the insurer decide
 
 ## Rules
@@ -28,7 +28,6 @@ The flow from registration to a one-year policy and claims works (`modules/insur
 
 - Does the AI suggestion fit the rule that the report holds facts only? The Frontend's rules say Sahi
   never sets or suggests a price.
-- Does a renewal need new trips?
 - What happens to an open claim when a policy is cancelled?
 
 ## Done when

@@ -21,9 +21,9 @@ until the team confirms them.
 | [07](07-test-suite-and-ci.md) | Green test suite and CI (tests done, CI left) | Partial | P0 | |
 | [08](08-long-term-score.md) | Long-term driver score | Partial | P2 | |
 | [09](09-account-deletion-and-privacy.md) | Account deletion and privacy | Partial | P2 | |
-| [10](10-insurance-extras.md) | Insurance extras | Not started | P3 | 03 |
-| [11](11-fleet-live-features.md) | Fleet features that need real trips | Not started | P3 | 01, 02 |
-| [12](12-frontend-contract-alignment.md) | Frontend contract alignment | Not started | P1 | |
+| [10](10-insurance-extras.md) | Insurance extras | Partial | P3 | 03 |
+| [11](11-fleet-live-features.md) | Fleet features that need real trips | Partial | P3 | 01, 02 |
+| [12](12-frontend-contract-alignment.md) | Frontend contract alignment | Done | P1 | |
 | [13](13-operations-and-cleanup.md) | Operations and cleanup | Partial | P2 | |
 | [14](14-independent-drivers.md) | Independent drivers and phone rides | Done, needs real drives | P0 | FastAPI 02, 03 |
 
@@ -35,12 +35,12 @@ until the team confirms them.
 | Accounts | Invitations, login, refresh, logout, logout everywhere, password reset by OTP, forced password change, deactivate and reactivate |
 | Access | Permissions per organization type, driver scope |
 | Organizations | Create with owner, change owner, employees, settings, driver registry, supervision |
-| Vehicles and planning | Egyptian plates, papers, cargo, safety rules, change and cancel |
+| Vehicles and planning | Egyptian plates, papers, planned and declared trips, rules that raise flags, cancel |
 | Reviews | Event review with re-scoring, driver disputes, pass / fail evaluations |
 | Driver experience | Dashboard, trips list, trip report, telemetry, trip map, progress |
 | Reports | Driver performance PDF in English and Arabic |
-| Fleet | Overview, driver ranking, vehicle use, defect reports |
-| Insurance | Clients, terms, trips, facts-only report, price, one-year policy, claims with evidence, overview |
+| Fleet | Overview, driver comparison, insights, exceptions, company policies |
+| Insurance | Applicants, assessments, facts-only report, quotes, policies, renewals, claims, overview, shared scores |
 | Data | Deterministic seeds and `seed:verify` |
 
 ## In the SRS, not on the roadmap
@@ -51,7 +51,6 @@ Undecided. Bring one into scope by writing its spec.
 |---|---|---|
 | Devices: registration, credentials, heartbeat | FR-COM-10, FR-WEB-15, FR-OPS-03 | Must / Should |
 | Versioned scoring parameters | FR-SCR-10, FR-WEB-16 | Must / Should |
-| PDF report per trip (today's PDF covers all of a driver's trips) | FR-RPT-01, FR-RPT-02 | Must |
 | Audit log | FR-AUT-11 | Should |
 | Live trip view and live score | FR-WEB-18, FR-SCR-05 | Should |
 | Reassign a trip's driver | FR-TRP-02 | Should |

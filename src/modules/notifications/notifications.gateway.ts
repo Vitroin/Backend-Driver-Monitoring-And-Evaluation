@@ -12,7 +12,6 @@ import { CurrentUser } from '@common';
 import { useHandshakeToken } from '@common/helpers/handshake-token.helper';
 import { objectIdSchema } from '@common/types';
 import { NotificationsService } from './notifications.service';
-import { CreateNotificationSchema, type CreateNotificationDto } from './create-notification.dto';
 
 /** Sends guard and validation errors (401, 403, 400) to the client as they are, instead of "Internal server error". */
 @Catch(HttpException)
@@ -29,11 +28,6 @@ export class NotificationsGateway implements OnGatewayInit {
 
   afterInit(server: Server) {
     useHandshakeToken(server);
-  }
-
-  @SubscribeMessage('createNotification')
-  create(@MessageBody({ schema: CreateNotificationSchema }) createNotificationDto: CreateNotificationDto) {
-    return this.notificationsService.create(createNotificationDto);
   }
 
   @SubscribeMessage('findAllUserNotifications')

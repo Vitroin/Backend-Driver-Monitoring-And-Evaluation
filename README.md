@@ -655,19 +655,34 @@ Legend for the Access column:
 | PATCH | `/auth/users/:id/deactivate` | `super_admin` | Deactivate a user: logs them out everywhere and blocks login (400 on yourself, 404 for a super admin) |
 | PATCH | `/auth/users/:id/activate` | `super_admin` | Reactivate a deactivated user |
 
+### Administration and notifications
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health/system` | `super_admin` | MongoDB, Redis and the AI service, waiting uploads and failed trip processing |
+| GET | `/config/scoring`, `/config/scoring/versions` | `super_admin` | The scoring parameters in use (read only) |
+| GET | `/notifications` | User | My notifications, newest first |
+| PATCH | `/notifications/:id/read` | User | Mark one as read |
+| POST | `/notifications/read-all` | User | Mark all as read |
+| POST | `/auth/invitations/inspect` | Public | Who an invitation link is for, without using it (404 if unknown, used or expired) |
+
 ### Users — `/users`
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
 | PATCH | `/users/change/full-name` | User | Change the name shown to evaluators and in reports |
+| PATCH | `/users/me` | User | Change the name or language |
 | POST | `/users/me/deletion-request` | User | Record a request to delete the account (the first date is kept) |
 | GET | `/users/me/organizations` | User | The organization id of the logged-in user (returned raw) |
-| GET | `/users/getAllUsers?role=` | `super_admin` | List users, optionally filtered by role (not paginated) |
+| GET | `/users/getAllUsers?role=` | `super_admin` | List users with their organization, newest first, optionally filtered by role (not paginated) |
 
 ### Organizations — `/organizations`
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
+| GET | `/organizations` | `super_admin` | List organizations with their owner and number of employees and drivers |
+| POST | `/organizations` | `super_admin` | Create an organization and invite its owner (the web app's fields). 409 if the type already has this name. |
+| POST | `/organizations/:organizationId/owner/invitation` | `super_admin` | Email the owner a new activation link. 409 once activated. |
 | GET | `/organizations/getAllOrganizations` | `super_admin` | List organizations, sorted by name |
 | POST | `/organizations/createOrganization` | `super_admin` | Create an organization and invite its owner. 409 if the type already has this name. |
 | PUT | `/organizations/:organizationId/owner` | `super_admin` | Give the organization a new owner `{ fullName, email }`. 409 if they already own it; 422 for a driver or a deactivated employee. |

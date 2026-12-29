@@ -14,6 +14,12 @@ async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   const config = app.get(ConfigService);
   trustedProxies = config.getOrThrow<number>(ConfigNames.APP_TRUSTED_PROXIES);
+  // The web app may be on another domain. Only its own origin can call the API from a browser.
+  app.enableCors({
+    origin: new URL(config.getOrThrow<string>(ConfigNames.APP_CLIENT_URL)).origin,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    maxAge: 7200,
+  });
   app.useWebSocketAdapter(new SecureIoAdapter(app));
   swaggerSetup(app);
 

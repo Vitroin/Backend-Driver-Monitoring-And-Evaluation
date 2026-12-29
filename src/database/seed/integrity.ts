@@ -14,10 +14,8 @@
  *   trips.vehicleId               → vehicles: a vehicle of the trip's organization (null for older trips)
  *   vehicles.organization         → organizations
  *   defects.vehicle / .driver     → vehicles / users: of the defect's organization
- *   insuranceclients.driver       → users: a driver of the client's insurance company; each such driver has one client
- *   insuranceclients.decidedBy    → users of that company; the price, reason and dates fit the client's status
- *   claims.client / .driver       → insuranceclients / users: the client's own account and company
- *   claims.decidedBy, notes.author → users of the claim's company
+ *   insuranceapplicants.driver    → users: a driver of the insurance company; each such driver has one application
+ *   assessments, claims           → the applicant's own account and company
  *   incidents.trip / .driver      → trips / users: the trip's driver, on a completed trip
  *   incidents.organization        → organizations: the trip's organization
  *   incidents.severity            1, 2 or 3
@@ -32,8 +30,7 @@ import type { Model, PipelineStage, Types } from 'mongoose';
 import { IncidentSeverity, ReviewStatus, TripStatus, UserRole } from '@common/enums';
 import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
 import { PERMISSIONS_OFFERED } from '@modules/access/permissions';
-import { ClaimStatus } from '@modules/insurance/claims/claim.model';
-import { ClientStatus } from '@modules/insurance/clients/client.model';
+import { ApplicantStage } from '@modules/insurance/models/applicant.model';
 import type { SeedModels, SeedScope } from './seed-kit';
 
 export interface IntegrityProblem {
@@ -71,7 +68,7 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
     incidents: models.incident.collection.collectionName,
     supervisions: models.supervision.collection.collectionName,
     vehicles: models.vehicle.collection.collectionName,
-    insuranceClients: models.insuranceClient.collection.collectionName,
+    applicants: models.applicant.collection.collectionName,
   };
   // With a scope, start from the scope's records only
   const only = (field: string, ids: (s: SeedScope) => Types.ObjectId[]): PipelineStage[] =>
@@ -128,7 +125,10 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       check: 'user without an organization (only super_admin may have none)',
       level: 'error',
       model: models.user,
-      pipeline: [...only('_id', (s) => s.users), { $match: { role: { $ne: UserRole.SUPER_ADMIN }, organization: null } }],
+      pipeline: [
+        ...only('_id', (s) => s.users),
+        { $match: { role: { $ne: UserRole.SUPER_ADMIN }, organization: null } },
+      ],
     },
     {
       check: 'employee holds a permission its organization type does not offer',
@@ -197,7 +197,11 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       check: 'supervisions.organization → organizations',
       level: 'error',
       model: models.supervision,
-      pipeline: [...onlySupervisions, ...lookupOne(collections.organizations, 'organization', 'org'), { $match: { org: null } }],
+      pipeline: [
+        ...onlySupervisions,
+        ...lookupOne(collections.organizations, 'organization', 'org'),
+        { $match: { org: null } },
+      ],
     },
     {
       check: "supervisions.driver → a driver of the supervision's organization",
@@ -208,7 +212,11 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
         ...lookupOne(collections.users, 'driver', 'd'),
         {
           $match: {
-            $or: [{ d: null }, { 'd.role': { $ne: UserRole.DRIVER } }, { $expr: { $ne: ['$d.organization', '$organization'] } }],
+            $or: [
+              { d: null },
+              { 'd.role': { $ne: UserRole.DRIVER } },
+              { $expr: { $ne: ['$d.organization', '$organization'] } },
+            ],
           },
         },
       ],
@@ -243,7 +251,10 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
           $match: {
             org: { $ne: null },
             $expr: {
-              $ne: [{ $ifNull: ['$exclusive', false] }, { $eq: ['$org.organizationType', OrganizationTypes.DRIVING_SCHOOL] }],
+              $ne: [
+                { $ifNull: ['$exclusive', false] },
+                { $eq: ['$org.organizationType', OrganizationTypes.DRIVING_SCHOOL] },
+              ],
             },
           },
         },
@@ -380,13 +391,21 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       check: 'incidents.trip → trips',
       level: 'error',
       model: models.incident,
-      pipeline: [...only('_id', (s) => s.incidents), ...lookupOne(collections.trips, 'trip', 't'), { $match: { t: null } }],
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        ...lookupOne(collections.trips, 'trip', 't'),
+        { $match: { t: null } },
+      ],
     },
     {
       check: 'incidents.driver → users',
       level: 'error',
       model: models.incident,
-      pipeline: [...only('_id', (s) => s.incidents), ...lookupOne(collections.users, 'driver', 'd'), { $match: { d: null } }],
+      pipeline: [
+        ...only('_id', (s) => s.incidents),
+        ...lookupOne(collections.users, 'driver', 'd'),
+        { $match: { d: null } },
+      ],
     },
     {
       check: "incident driver differs from its trip's driver",
@@ -468,7 +487,11 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       check: 'trippoints.trip → trips',
       level: 'error',
       model: models.routePoint,
-      pipeline: [...only('trip', (s) => s.trips), ...lookupOne(collections.trips, 'trip', 't'), { $match: { t: null } }],
+      pipeline: [
+        ...only('trip', (s) => s.trips),
+        ...lookupOne(collections.trips, 'trip', 't'),
+        { $match: { t: null } },
+      ],
     },
 
     // ---------------- notifications ----------------
@@ -479,7 +502,11 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
       check: 'refreshtokens.userId → users',
       level: 'error',
       model: models.refreshToken,
-      pipeline: [...only('userId', (s) => s.users), ...lookupOne(collections.users, 'userId', 'u'), { $match: { u: null } }],
+      pipeline: [
+        ...only('userId', (s) => s.users),
+        ...lookupOne(collections.users, 'userId', 'u'),
+        { $match: { u: null } },
+      ],
     },
   ];
 
@@ -496,18 +523,35 @@ export async function verifyIntegrity(models: SeedModels, scope?: SeedScope): Pr
 
 function insuranceChecks(
   models: SeedModels,
-  collections: { users: string; organizations: string; insuranceClients: string },
+  collections: { users: string; organizations: string; applicants: string },
   scope?: SeedScope,
 ): Check[] {
   const start: PipelineStage[] = scope
     ? [{ $match: { $or: [{ organization: { $in: scope.organizations } }, { driver: { $in: scope.users } }] } }]
     : [];
-  const { INVITED, DECLINED, OFFERED, INSURED, IN_PROGRESS, UNDER_REVIEW, STOPPED } = ClientStatus;
+  const belongsToApplicant = (model: SeedModels['assessment'] | SeedModels['claim'], name: string): Check => ({
+    check: `${name}.applicant / .driver → the applicant's own account and company`,
+    level: 'error',
+    model: model as SeedModels['claim'],
+    pipeline: [
+      ...start,
+      ...lookupOne(collections.applicants, 'applicant', 'a'),
+      {
+        $match: {
+          $or: [
+            { a: null },
+            { $expr: { $ne: ['$a.driver', '$driver'] } },
+            { $expr: { $ne: ['$a.organization', '$organization'] } },
+          ],
+        },
+      },
+    ],
+  });
   return [
     {
-      check: "insuranceclients.driver → a driver of the client's insurance company",
+      check: 'insuranceapplicants.driver → a driver of the insurance company',
       level: 'error',
-      model: models.insuranceClient,
+      model: models.applicant,
       pipeline: [
         ...start,
         ...lookupOne(collections.users, 'driver', 'd'),
@@ -525,102 +569,36 @@ function insuranceChecks(
       ],
     },
     {
-      check: 'driver of an insurance company without a client record',
+      check: 'driver of an insurance company without an application',
       level: 'error',
       model: models.user,
       pipeline: [
         { $match: { role: UserRole.DRIVER, ...(scope && { _id: { $in: scope.users } }) } },
         ...lookupOne(collections.organizations, 'organization', 'org'),
         { $match: { 'org.organizationType': OrganizationTypes.INSURANCE_COMPANY } },
-        { $lookup: { from: collections.insuranceClients, localField: '_id', foreignField: 'driver', as: 'client' } },
-        { $match: { client: { $size: 0 } } },
+        { $lookup: { from: collections.applicants, localField: '_id', foreignField: 'driver', as: 'application' } },
+        { $match: { application: { $size: 0 } } },
       ],
     },
     {
-      check: "insurance client's status does not fit its other fields",
+      check: "applicant's stage does not fit its quote, policy or decision",
       level: 'error',
-      model: models.insuranceClient,
+      model: models.applicant,
       pipeline: [
         ...start,
         {
           $match: {
             $or: [
-              { status: INVITED, acceptedAt: { $ne: null } },
-              { status: { $in: [IN_PROGRESS, UNDER_REVIEW, DECLINED, OFFERED, INSURED, STOPPED] }, acceptedAt: null },
-              { status: { $in: [OFFERED, INSURED] }, yearlyPriceEgp: null },
-              { status: { $in: [DECLINED, OFFERED, INSURED] }, decidedBy: null },
-              { status: DECLINED, declineReason: null },
-              { status: INSURED, $or: [{ insuredFrom: null }, { insuredUntil: null }] },
+              { stage: ApplicantStage.QUOTED, quote: null },
+              { stage: ApplicantStage.INSURED, policy: null },
+              { stage: ApplicantStage.DECLINED, decision: null },
             ],
           },
         },
       ],
     },
-    {
-      check: "insuranceclients.decidedBy → users of the client's insurance company",
-      level: 'error',
-      model: models.insuranceClient,
-      pipeline: [
-        ...start,
-        { $match: { decidedBy: { $ne: null } } },
-        ...lookupOne(collections.users, 'decidedBy', 'u'),
-        { $match: { $or: [{ u: null }, { $expr: { $ne: ['$u.organization', '$organization'] } }] } },
-      ],
-    },
-    {
-      check: "claims.client / .driver → the client's own account and company",
-      level: 'error',
-      model: models.claim,
-      pipeline: [
-        ...start,
-        ...lookupOne(collections.insuranceClients, 'client', 'c'),
-        {
-          $match: {
-            $or: [
-              { c: null },
-              { $expr: { $ne: ['$c.driver', '$driver'] } },
-              { $expr: { $ne: ['$c.organization', '$organization'] } },
-            ],
-          },
-        },
-      ],
-    },
-    {
-      check: "decided claim without a reason, date or an employee of its company, or an open claim with one",
-      level: 'error',
-      model: models.claim,
-      pipeline: [
-        ...start,
-        ...lookupOne(collections.users, 'decidedBy', 'u'),
-        {
-          $match: {
-            $or: [
-              { status: ClaimStatus.OPEN, $or: [{ decidedBy: { $ne: null } }, { decisionReason: { $ne: null } }] },
-              {
-                status: { $ne: ClaimStatus.OPEN },
-                $or: [
-                  { u: null },
-                  { decisionReason: null },
-                  { decidedAt: null },
-                  { $expr: { $ne: ['$u.organization', '$organization'] } },
-                ],
-              },
-            ],
-          },
-        },
-      ],
-    },
-    {
-      check: "claims.notes.author → users of the claim's company",
-      level: 'error',
-      model: models.claim,
-      pipeline: [
-        ...start,
-        { $unwind: '$notes' },
-        ...lookupOne(collections.users, 'notes.author', 'u'),
-        { $match: { $or: [{ u: null }, { $expr: { $ne: ['$u.organization', '$organization'] } }] } },
-      ],
-    },
+    belongsToApplicant(models.assessment, 'insuranceassessments'),
+    belongsToApplicant(models.claim, 'insuranceclaims'),
   ];
 }
 
@@ -630,7 +608,17 @@ function notificationChecks(
   scope?: SeedScope,
 ): Check[] {
   const start: PipelineStage[] = scope
-    ? [{ $match: { $or: [{ recipient: { $in: scope.users } }, { trip: { $in: scope.trips } }, { incident: { $in: scope.incidents } }] } }]
+    ? [
+        {
+          $match: {
+            $or: [
+              { recipient: { $in: scope.users } },
+              { trip: { $in: scope.trips } },
+              { incident: { $in: scope.incidents } },
+            ],
+          },
+        },
+      ]
     : [];
   return [
     {
@@ -643,10 +631,15 @@ function notificationChecks(
       check: 'notifications.trip → trips',
       level: 'error',
       model: models.notification,
-      pipeline: [...start, { $match: { trip: { $ne: null } } }, ...lookupOne(collections.trips, 'trip', 't'), { $match: { t: null } }],
+      pipeline: [
+        ...start,
+        { $match: { trip: { $ne: null } } },
+        ...lookupOne(collections.trips, 'trip', 't'),
+        { $match: { t: null } },
+      ],
     },
     {
-      check: 'notifications.incident → incidents (on the notification\'s trip)',
+      check: "notifications.incident → incidents (on the notification's trip)",
       level: 'error',
       model: models.notification,
       pipeline: [

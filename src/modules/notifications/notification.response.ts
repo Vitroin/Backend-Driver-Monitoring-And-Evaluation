@@ -27,8 +27,16 @@ export function toNotificationResponse(notification: NotificationDocument, role:
     titleKey: `${TEXT[type]}.title`,
     bodyKey: `${TEXT[type]}.body`,
     params,
-    link: trip && (role === UserRole.INDEPENDENT_DRIVER ? `/ride/${trip.toString()}` : `/trips/${trip.toString()}/report`),
+    link: trip && linkTo(notification, role),
     createdAt: createdAt.toISOString(),
     readAt: readAt?.toISOString() ?? null,
   };
+}
+
+function linkTo({ type, trip, incident }: NotificationDocument, role: UserRole): string {
+  const id = trip!.toString();
+  if (role === UserRole.INDEPENDENT_DRIVER) return `/ride/${id}`;
+  return type === NotificationType.HIGH_RISK_EVENT
+    ? `/trips/${id}?event=${incident?.toString()}`
+    : `/trips/${id}/report`;
 }

@@ -11,5 +11,6 @@ import { RidesService } from './rides.service';
   imports: [MongooseModule.forFeature([{ name: Trip.name, schema: TripSchema }]), TripsModule, IncidentsModule],
   controllers: [RidesController],
   providers: [RidesService, RidesRepository],
+  exports: [RidesService],
 })
 export class RidesModule {}

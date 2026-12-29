@@ -29,8 +29,9 @@ import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import { Incident } from '@modules/incidents/incidents.model';
 import { Vehicle } from '@modules/vehicles/vehicle.model';
 import { Defect } from '@modules/defects/defect.model';
-import { Claim } from '@modules/insurance/claims/claim.model';
-import { InsuranceClient } from '@modules/insurance/clients/client.model';
+import { InsuranceApplicant } from '@modules/insurance/models/applicant.model';
+import { InsuranceAssessment } from '@modules/insurance/models/assessment.model';
+import { InsuranceClaim } from '@modules/insurance/models/claim.model';
 import { Notification } from '@modules/notifications/notifications.model';
 import { RefreshToken } from '@modules/auth/token/refresh/token.model';
 import { Supervision } from '@modules/supervision/supervision.model';
@@ -52,8 +53,9 @@ export interface SeedModels {
   supervision: Model<Supervision>;
   vehicle: Model<Vehicle>;
   defect: Model<Defect>;
-  insuranceClient: Model<InsuranceClient>;
-  claim: Model<Claim>;
+  applicant: Model<InsuranceApplicant>;
+  assessment: Model<InsuranceAssessment>;
+  claim: Model<InsuranceClaim>;
 }
 
 export interface SeedContext {
@@ -79,8 +81,9 @@ export async function bootstrap({ allowProduction = false } = {}): Promise<SeedC
     supervision: app.get(getModelToken(Supervision.name)),
     vehicle: app.get(getModelToken(Vehicle.name)),
     defect: app.get(getModelToken(Defect.name)),
-    insuranceClient: app.get(getModelToken(InsuranceClient.name)),
-    claim: app.get(getModelToken(Claim.name)),
+    applicant: app.get(getModelToken(InsuranceApplicant.name)),
+    assessment: app.get(getModelToken(InsuranceAssessment.name)),
+    claim: app.get(getModelToken(InsuranceClaim.name)),
   };
 
   // Collections and indexes have to exist before a transaction starts: creating them inside one
@@ -251,7 +254,12 @@ export interface SeedVehicle {
 }
 
 /** The organization's vehicle number `n` (from 1): "Car 1" with its own Egyptian plate, e.g. "س ص ع 1112". */
-export const mkVehicle = (organization: Types.ObjectId, n: number, manufacturer: string, model: string): SeedVehicle => ({
+export const mkVehicle = (
+  organization: Types.ObjectId,
+  n: number,
+  manufacturer: string,
+  model: string,
+): SeedVehicle => ({
   _id: seededId(`vehicle:${organization}:${n}`),
   organization,
   label: `Car ${n}`,
@@ -396,7 +404,10 @@ export async function assertNoForeignReviews(models: SeedModels, scope: SeedScop
  */
 export async function assertUsernamesFree(models: SeedModels, users: SeedUser[], scope: SeedScope) {
   const taken = await models.user
-    .find({ username: { $in: users.map((user) => user.username) }, _id: { $nin: scope.users } }, { username: 1, email: 1 })
+    .find(
+      { username: { $in: users.map((user) => user.username) }, _id: { $nin: scope.users } },
+      { username: 1, email: 1 },
+    )
     .lean();
   if (taken.length === 0) return;
   console.table(taken.map((user) => ({ username: user.username, email: user.email })));
@@ -430,7 +441,8 @@ export async function deleteSeeded(models: SeedModels, scope: SeedScope) {
     routePoints: (await models.routePoint.deleteMany({ trip: { $in: trips } })).deletedCount,
     trips: (await models.trip.deleteMany({ _id: { $in: trips } })).deletedCount,
     claims: (await models.claim.deleteMany(insured)).deletedCount,
-    insuranceClients: (await models.insuranceClient.deleteMany(insured)).deletedCount,
+    assessments: (await models.assessment.deleteMany(insured)).deletedCount,
+    applicants: (await models.applicant.deleteMany(insured)).deletedCount,
     defects: (await models.defect.deleteMany({ organization: { $in: organizations } })).deletedCount,
     vehicles: (await models.vehicle.deleteMany({ organization: { $in: organizations } })).deletedCount,
     refreshTokens: (await models.refreshToken.deleteMany({ userId: { $in: users } })).deletedCount,

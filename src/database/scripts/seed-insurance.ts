@@ -6,8 +6,7 @@
  *   bun run seed:insurance:fresh    # same, with --fresh (puts these clients back to how they started)
  *
  * Adds clients to seed-organizations.ts's insurance company, with their trips (recorded route and incidents included)
- * and claims. The routes are made up, so they don't follow real streets. Claims have no photos or videos: those need
- * real files on Cloudinary.
+ * and claims. The routes are made up, so they don't follow real streets.
  * The clients use that seed's email domain, so seed:organizations:fresh removes them together with their company.
  *
  * Like the other seeds: ids come from stable keys, everything is written in one transaction, and every
@@ -19,9 +18,9 @@ import * as argon2 from 'argon2';
 import { Types } from 'mongoose';
 import { IncidentType, Permission, TripStatus, UserRole } from '@common/enums';
 import { egyptDay } from '@common/types';
-import { ClaimStatus } from '@modules/insurance/claims/claim.model';
-import { ClientStatus } from '@modules/insurance/clients/client.model';
-import { lastDayOfYear } from '@modules/insurance/my-insurance/my-insurance.service';
+import { ApplicantActivityKind, ApplicantStage } from '@modules/insurance/models/applicant.model';
+import { AssessmentKind, AssessmentStatus } from '@modules/insurance/models/assessment.model';
+import { AccidentSeverity, ClaimActivityKind, ClaimFinding, ClaimStatus } from '@modules/insurance/models/claim.model';
 import { OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { roundToOneDecimal } from '@modules/trips/helpers/trip-scoring';
 import {
@@ -63,27 +62,91 @@ type Style = typeof CAREFUL;
 type DemoClient = {
   username: string;
   car: string;
-  status: ClientStatus;
+  stage: ApplicantStage;
   registeredDaysAgo: number; // they accept a day later, then drive one trip a day
   trips: number; // valid ones
   style?: Style;
   badTrips?: boolean; // also one trip that is too short, and one whose recording failed
-  yearlyPriceEgp?: number;
+  premium?: number;
   declineReason?: string;
   claims?: boolean;
 };
 
 const CLIENTS: DemoClient[] = [
-  { username: 'client-invited', car: 'Hyundai Elantra 2022, white', status: ClientStatus.INVITED, registeredDaysAgo: 1, trips: 0 },
-  { username: 'client-driving', car: 'Nissan Sunny 2020, silver', status: ClientStatus.IN_PROGRESS, registeredDaysAgo: 8, trips: 3, style: NORMAL, badTrips: true },
-  { username: 'client-review', car: 'Toyota Corolla 2021, black', status: ClientStatus.UNDER_REVIEW, registeredDaysAgo: 9, trips: 5, style: NORMAL },
-  { username: 'client-offered', car: 'Kia Sportage 2023, blue', status: ClientStatus.OFFERED, registeredDaysAgo: 12, trips: 5, style: CAREFUL, yearlyPriceEgp: 12500 },
-  { username: 'client-declined', car: 'BMW 320i 2019, red', status: ClientStatus.DECLINED, registeredDaysAgo: 14, trips: 5, style: RISKY, declineReason: 'Too many dangerous events, most of them speeding.' },
-  { username: 'client-insured', car: 'Skoda Octavia 2022, grey', status: ClientStatus.INSURED, registeredDaysAgo: 70, trips: 5, style: CAREFUL, yearlyPriceEgp: 11000, claims: true },
-  { username: 'client-refused', car: 'Fiat Tipo 2021, white', status: ClientStatus.REFUSED, registeredDaysAgo: 6, trips: 0 },
-  { username: 'client-stopped', car: 'Renault Logan 2018, brown', status: ClientStatus.STOPPED, registeredDaysAgo: 10, trips: 2, style: NORMAL },
-  { username: 'client-withdrawn', car: 'Chevrolet Optra 2017, gold', status: ClientStatus.WITHDRAWN, registeredDaysAgo: 11, trips: 1, style: NORMAL },
+  {
+    username: 'client-invited',
+    car: 'Hyundai Elantra 2022, white',
+    stage: ApplicantStage.INVITED,
+    registeredDaysAgo: 1,
+    trips: 0,
+  },
+  {
+    username: 'client-driving',
+    car: 'Nissan Sunny 2020, silver',
+    stage: ApplicantStage.RECORDING,
+    registeredDaysAgo: 8,
+    trips: 3,
+    style: NORMAL,
+    badTrips: true,
+  },
+  {
+    username: 'client-review',
+    car: 'Toyota Corolla 2021, black',
+    stage: ApplicantStage.UNDER_REVIEW,
+    registeredDaysAgo: 9,
+    trips: 5,
+    style: NORMAL,
+  },
+  {
+    username: 'client-quoted',
+    car: 'Kia Sportage 2023, blue',
+    stage: ApplicantStage.QUOTED,
+    registeredDaysAgo: 12,
+    trips: 5,
+    style: CAREFUL,
+    premium: 12500,
+  },
+  {
+    username: 'client-declined',
+    car: 'BMW 320i 2019, red',
+    stage: ApplicantStage.DECLINED,
+    registeredDaysAgo: 14,
+    trips: 5,
+    style: RISKY,
+    declineReason: 'Too many dangerous events',
+  },
+  {
+    username: 'client-insured',
+    car: 'Skoda Octavia 2022, grey',
+    stage: ApplicantStage.INSURED,
+    registeredDaysAgo: 70,
+    trips: 5,
+    style: CAREFUL,
+    premium: 11000,
+    claims: true,
+  },
+  {
+    username: 'client-refused',
+    car: 'Fiat Tipo 2021, white',
+    stage: ApplicantStage.REFUSED,
+    registeredDaysAgo: 6,
+    trips: 0,
+  },
+  {
+    username: 'client-withdrawn',
+    car: 'Chevrolet Optra 2017, gold',
+    stage: ApplicantStage.WITHDRAWN,
+    registeredDaysAgo: 11,
+    trips: 1,
+    style: NORMAL,
+  },
 ];
+const ASSESSMENT_STATUS: Partial<Record<ApplicantStage, AssessmentStatus>> = {
+  [ApplicantStage.INVITED]: AssessmentStatus.INVITED,
+  [ApplicantStage.RECORDING]: AssessmentStatus.RECORDING,
+  [ApplicantStage.REFUSED]: AssessmentStatus.REFUSED,
+  [ApplicantStage.WITHDRAWN]: AssessmentStatus.WITHDRAWN,
+}; // completed for the others
 
 // ---------------------------------------------------------------------------
 // Plan: every document, with every id, before anything is written
@@ -96,7 +159,8 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
   const organization = company._id;
   const data = {
     users: [] as ReturnType<typeof mkUser>[],
-    clients: [] as Record<string, unknown>[],
+    applicants: [] as Record<string, unknown>[],
+    assessments: [] as Record<string, unknown>[],
     trips: [] as Record<string, unknown>[],
     routePoints: [] as Record<string, unknown>[],
     incidents: [] as Record<string, unknown>[],
@@ -104,28 +168,67 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
   };
 
   for (const demo of CLIENTS) {
-    const { username, car, status, registeredDaysAgo, yearlyPriceEgp = null, declineReason = null } = demo;
+    const { username, car, stage, registeredDaysAgo, premium, declineReason } = demo;
     const user = mkUser(UserRole.DRIVER, username, `${username}@${CONFIG.emailDomain}`, organization, passwordHash);
     data.users.push(user);
 
-    const clientId = seededId(`insurance-client:${username}`);
-    const accepted = status !== ClientStatus.INVITED && status !== ClientStatus.REFUSED;
-    // The day after the last trip
-    const insuredFrom = demo.claims ? egyptDay(daysAgo(registeredDaysAgo - 2 - demo.trips)) : null;
-    data.clients.push({
-      _id: clientId,
+    const applicantId = seededId(`insurance-applicant:${username}`);
+    const assessmentId = seededId(`insurance-assessment:${username}`);
+    const hasAccepted = stage !== ApplicantStage.INVITED && stage !== ApplicantStage.REFUSED;
+    const status = ASSESSMENT_STATUS[stage] ?? AssessmentStatus.COMPLETED;
+    const decidedAt = daysAgo(registeredDaysAgo - 2 - demo.trips);
+    data.applicants.push({
+      _id: applicantId,
       organization,
       driver: user._id,
       car,
-      requiredTrips: CONFIG.requiredTrips,
-      minTripKm: CONFIG.minTripKm,
+      stage,
+      decision:
+        premium || declineReason
+          ? {
+              outcome: premium ? 'QUOTE' : 'DECLINE',
+              note: declineReason ?? null,
+              decidedAt,
+              decidedBy: company.owner,
+              assessment: assessmentId,
+            }
+          : null,
+      quote: premium
+        ? {
+            reference: `Q-${username}`,
+            premium,
+            currency: 'EGP',
+            validUntil: egyptDay(daysAgo(-30)),
+            issuedAt: decidedAt,
+            assessment: assessmentId,
+          }
+        : null,
+      policy: demo.claims
+        ? {
+            number: 'P-2026-001',
+            startsOn: egyptDay(decidedAt),
+            renewsOn: egyptDay(daysAgo(-300)),
+            issuedAt: decidedAt,
+          }
+        : null,
+      activity: [
+        { at: daysAgo(registeredDaysAgo, 8), kind: ApplicantActivityKind.CREATED, by: company.owner, note: null },
+        ...(hasAccepted
+          ? [{ at: daysAgo(registeredDaysAgo - 1, 8), kind: ApplicantActivityKind.CONSENTED, by: user._id, note: null }]
+          : []),
+      ],
+      createdAt: daysAgo(registeredDaysAgo, 8),
+    });
+    data.assessments.push({
+      _id: assessmentId,
+      organization,
+      applicant: applicantId,
+      driver: user._id,
+      kind: AssessmentKind.INITIAL,
       status,
-      acceptedAt: accepted ? daysAgo(registeredDaysAgo - 1, 8) : null,
-      decidedBy: yearlyPriceEgp || declineReason ? company.owner : null,
-      yearlyPriceEgp,
-      declineReason,
-      insuredFrom,
-      insuredUntil: insuredFrom && lastDayOfYear(insuredFrom),
+      requirements: { requiredTrips: CONFIG.requiredTrips, minTripKm: CONFIG.minTripKm },
+      consentedAt: hasAccepted ? daysAgo(registeredDaysAgo - 1, 8) : null,
+      completedAt: status === AssessmentStatus.COMPLETED ? decidedAt : null,
       createdAt: daysAgo(registeredDaysAgo, 8),
     });
 
@@ -138,7 +241,7 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
       addTrip(driveDay(demo.trips), 3, demo.style!); // too short
       data.trips.push({ ...newTrip(driveDay(demo.trips + 1)), status: TripStatus.FAILED });
     }
-    if (demo.claims) data.claims.push(...demoClaims(clientId, user._id));
+    if (demo.claims) data.claims.push(...demoClaims(applicantId, user._id));
 
     function newTrip(startedAt: Date) {
       const code = `T-${CONFIG.firstTripCode + data.trips.length}`;
@@ -148,6 +251,7 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
         driver: user._id,
         organization,
         vehicle: car,
+        assessment: assessmentId,
         startedAt,
         speedLimitKmh: company.speedLimitKmh,
       };
@@ -156,7 +260,9 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
     function addTrip(startedAt: Date, minutes: number, style: Style) {
       const trip = newTrip(startedAt);
       const { points, distanceKm } = driveRoute(startedAt, minutes, style.speed);
-      data.routePoints.push(...points.map((point, i) => ({ _id: seededId(`point:${trip.code}#${i}`), trip: trip._id, ...point })));
+      data.routePoints.push(
+        ...points.map((point, i) => ({ _id: seededId(`point:${trip.code}#${i}`), trip: trip._id, ...point })),
+      );
 
       let pointsLost = 0;
       // Each incident at a different moment of the trip
@@ -171,7 +277,8 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
           driver: user._id,
           organization,
           // Speeding exactly where the car really was above the limit
-          type: at.speedKmh > company.speedLimitKmh ? IncidentType.SPEEDING : faker.helpers.arrayElement(OTHER_INCIDENTS),
+          type:
+            at.speedKmh > company.speedLimitKmh ? IncidentType.SPEEDING : faker.helpers.arrayElement(OTHER_INCIDENTS),
           severity,
           occurredAt: at.recordedAt,
           location: { latitude: at.latitude, longitude: at.longitude },
@@ -195,35 +302,44 @@ function buildPlan(company: Company, passwordHash: string, today: Date) {
   }
   return data;
 
-  /** One open claim, one accepted and one rejected. */
-  function demoClaims(client: Types.ObjectId, driver: Types.ObjectId) {
-    const claim = (n: number, days: number, place: string, description: string) => ({
+  /** One open claim and one closed. */
+  function demoClaims(applicant: Types.ObjectId, driver: Types.ObjectId) {
+    const claim = (n: number, days: number, location: string, description: string) => ({
       _id: seededId(`claim:${driver}#${n}`),
       organization,
-      client,
+      reference: `CL-2026-${String(n).padStart(4, '0')}`,
+      applicant,
       driver,
+      policyNumber: 'P-2026-001',
       occurredAt: daysAgo(days, 15),
-      createdAt: daysAgo(days, 18),
-      place,
+      location,
+      severity: AccidentSeverity.MINOR,
+      thirdParty: true,
       description,
+      reportedAt: daysAgo(days, 18),
+      reportedBy: driver,
+      activity: [{ at: daysAgo(days, 18), kind: ClaimActivityKind.REPORTED, by: driver, note: null }],
     });
-    const decided = (status: ClaimStatus, decisionReason: string, days: number) => ({
-      status,
-      decisionReason,
-      decidedBy: company.claimsEmployee,
-      decidedAt: daysAgo(days),
-    });
-    const note = (text: string, days: number) => ({ author: company.claimsEmployee, text, writtenAt: daysAgo(days) });
+    const by = company.claimsEmployee;
     return [
-      claim(1, 3, 'Ring Road, near the Maadi exit', 'A microbus changed lanes without looking and scratched my left door.'),
+      claim(
+        1,
+        3,
+        'Ring Road, near the Maadi exit',
+        'A microbus changed lanes without looking and scratched my left door.',
+      ),
       {
-        ...claim(2, 30, '6 October Bridge, towards Nasr City', 'I was stopped in traffic and the car behind hit my bumper.'),
-        ...decided(ClaimStatus.ACCEPTED, 'The other driver confirmed what happened.', 26),
-        notes: [note('Called the other driver; he agrees with the report.', 28)],
-      },
-      {
-        ...claim(3, 45, 'Parking area, City Stars', 'I found a dent in the back door when I came back to the car.'),
-        ...decided(ClaimStatus.REJECTED, 'The photos from registration already show this dent.', 41),
+        ...claim(
+          2,
+          30,
+          '6 October Bridge, towards Nasr City',
+          'I was stopped in traffic and the car behind hit my bumper.',
+        ),
+        status: ClaimStatus.CLOSED,
+        finding: ClaimFinding.NOT_AT_FAULT,
+        closedAt: daysAgo(26),
+        closedBy: by,
+        notes: [{ author: by, at: daysAgo(28), text: 'Called the other driver; he agrees with the report.' }],
       },
     ];
   }
@@ -241,7 +357,13 @@ function driveRoute(startedAt: Date, minutes: number, usualSpeed: number) {
 
   const points: { recordedAt: Date; latitude: number; longitude: number; speedKmh: number; headingDeg: number }[] = [];
   for (let second = 0; second <= minutes * 60; second += CONFIG.secondsBetweenPoints) {
-    points.push({ recordedAt: new Date(startedAt.getTime() + second * 1000), latitude, longitude, speedKmh, headingDeg });
+    points.push({
+      recordedAt: new Date(startedAt.getTime() + second * 1000),
+      latitude,
+      longitude,
+      speedKmh,
+      headingDeg,
+    });
     if (second === minutes * 60) break;
 
     const km = (speedKmh * CONFIG.secondsBetweenPoints) / 3600;
@@ -252,7 +374,10 @@ function driveRoute(startedAt: Date, minutes: number, usualSpeed: number) {
 
     // Turn a little, and drift back to the usual speed
     headingDeg = (headingDeg + faker.number.int({ min: -12, max: 12 }) + 360) % 360;
-    speedKmh = Math.max(0, Math.round(speedKmh + (usualSpeed - speedKmh) * 0.3 + faker.number.int({ min: -8, max: 8 })));
+    speedKmh = Math.max(
+      0,
+      Math.round(speedKmh + (usualSpeed - speedKmh) * 0.3 + faker.number.int({ min: -8, max: 8 })),
+    );
   }
   return { points, distanceKm: roundToOneDecimal(distanceKm) };
 }
@@ -276,7 +401,9 @@ async function findCompany(models: SeedModels): Promise<Company> {
 async function findExisting(models: SeedModels, planned: Types.ObjectId[]): Promise<SeedScope> {
   const users = (await models.user.distinct('_id', { _id: { $in: planned } })) as Types.ObjectId[];
   const [trips, incidents] = (await Promise.all(
-    [models.trip, models.incident].map((model) => (model as typeof models.trip).distinct('_id', { driver: { $in: users } })),
+    [models.trip, models.incident].map((model) =>
+      (model as typeof models.trip).distinct('_id', { driver: { $in: users } }),
+    ),
   )) as Types.ObjectId[][];
   return { users, organizations: [], trips, incidents };
 }
@@ -304,7 +431,8 @@ async function seed() {
     const { removed } = await runSeedTransaction(context, { fresh, existing, seeded }, async () => {
       // each one points only at records inserted before it
       await models.user.insertMany(plan.users);
-      await models.insuranceClient.insertMany(plan.clients);
+      await models.applicant.insertMany(plan.applicants);
+      await models.assessment.insertMany(plan.assessments);
       await models.trip.insertMany(plan.trips);
       await models.routePoint.insertMany(plan.routePoints);
       await models.incident.insertMany(plan.incidents);

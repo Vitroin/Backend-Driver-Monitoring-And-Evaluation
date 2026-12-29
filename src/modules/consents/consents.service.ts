@@ -5,7 +5,6 @@ import { UsersService } from '@modules/users/users.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { mongo, Types } from 'mongoose';
 import { ConsentStatus } from './consent.model';
-import type { ConsentDto } from './consent.response';
 import { ConsentsRepository } from './consents.repository';
 
 // After a refusal, the insurer's requests are ignored for this long
@@ -34,20 +33,14 @@ export class ConsentsService {
     return { message: "If this driver exists, they'll see your request" };
   }
 
-  /** The driver's requests and consents, newest first, including refused and cancelled ones. */
-  async list(driver: Viewer): Promise<DataResponseDto<ConsentDto[]>> {
-    const consents = await this.consentsRepository.findOfDriver(driver._id);
-    return {
-      message: 'Consents',
-      data: consents.map(({ _id, organization, status, requestedAt, acceptedAt, endedAt }) => ({
-        _id: _id.toString(),
-        organization: organization && { _id: organization._id.toString(), name: organization.name },
-        status,
-        requestedAt: requestedAt.toISOString(),
-        acceptedAt: acceptedAt?.toISOString() ?? null,
-        endedAt: endedAt?.toISOString() ?? null,
-      })),
-    };
+  /** Whom the driver shares their scores with, and with whom they stopped. Newest first. */
+  async list(driver: Viewer) {
+    return (await this.consentsRepository.findOfDriver(driver._id)).filter(({ acceptedAt }) => acceptedAt).map(toDto);
+  }
+
+  /** The drivers who share their scores with this insurer now. */
+  findActive(insurer: Types.ObjectId) {
+    return this.consentsRepository.find({ organization: insurer, status: ConsentStatus.ACTIVE });
   }
 
   async accept(driver: Viewer, id: Types.ObjectId): Promise<MessageResponseDto> {
@@ -60,9 +53,9 @@ export class ConsentsService {
     return { message: 'Request refused' };
   }
 
-  async cancel(driver: Viewer, id: Types.ObjectId): Promise<MessageResponseDto> {
+  async cancel(driver: Viewer, id: Types.ObjectId) {
     await this.change(driver, id, ConsentStatus.ACTIVE, { status: ConsentStatus.CANCELLED, endedAt: new Date() });
-    return { message: 'This company can no longer see your scores' };
+    return (await this.list(driver)).find(({ _id }) => _id === id.toString());
   }
 
   /** Creates the request, unless one is already open or the driver refused this insurer recently. */
@@ -90,7 +83,22 @@ export class ConsentsService {
     from: ConsentStatus,
     fields: { status: ConsentStatus; acceptedAt?: Date; endedAt?: Date },
   ) {
-    const consent = await this.consentsRepository.updateOne({ _id, driver: driver._id, status: from }, { $set: fields });
+    const consent = await this.consentsRepository.updateOne(
+      { _id, driver: driver._id, status: from },
+      { $set: fields },
+    );
     if (!consent) throw new NotFoundException(`No ${from} consent with this id`);
   }
 }
+
+type ConsentRow = Awaited<ReturnType<ConsentsRepository['findOfDriver']>>[number];
+
+/** The web app's ConsentDto. */
+const toDto = ({ _id, driver, organization, acceptedAt, endedAt }: ConsentRow) => ({
+  _id: _id.toString(),
+  driverId: driver.toString(),
+  organization: { _id: organization?._id.toString() ?? '', name: organization?.name ?? '—' },
+  scopes: ['scores'],
+  grantedAt: acceptedAt!.toISOString(),
+  revokedAt: endedAt?.toISOString() ?? null,
+});

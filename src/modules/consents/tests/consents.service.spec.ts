@@ -17,7 +17,26 @@ describe('ConsentsService', () => {
     vi.resetAllMocks();
     users.findDriversByEmail.mockResolvedValue([{ _id: trainee, organization: school }]);
     consents.exists.mockResolvedValue(false);
+    consents.findOfDriver.mockResolvedValue([]);
     consents.updateOne.mockResolvedValue({});
+  });
+
+  it('lists whom the driver shares with, not the requests they never accepted', async () => {
+    const row = { _id: consentId, driver: trainee, organization: { _id: insurer, name: 'Delta' }, endedAt: null };
+    consents.findOfDriver.mockResolvedValue([
+      { ...row, acceptedAt: new Date(0) },
+      { ...row, _id: fleet, acceptedAt: null },
+    ]);
+    expect(await service.list(driver)).toEqual([
+      {
+        _id: consentId.toString(),
+        driverId: trainee.toString(),
+        organization: { _id: insurer.toString(), name: 'Delta' },
+        scopes: ['scores'],
+        grantedAt: new Date(0).toISOString(),
+        revokedAt: null,
+      },
+    ]);
   });
 
   it("asks each of the driver's accounts", async () => {

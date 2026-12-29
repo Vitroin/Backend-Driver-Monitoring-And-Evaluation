@@ -1,62 +1,58 @@
 import { AuthModule } from '@modules/auth/auth.module';
-import { IncidentsModule } from '@modules/incidents/incidents.module';
+import { ConsentsModule } from '@modules/consents/consents.module';
 import { OrganizationsModule } from '@modules/organizations/organizations.module';
+import { Trip, TripSchema } from '@modules/trips/trips.model';
 import { TripsModule } from '@modules/trips/trips.module';
+import { UsersModule } from '@modules/users/users.module';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TransactionsModule } from '@shared/modules/transactions/transactions.module';
-import { Claim, ClaimSchema } from './claims/claim.model';
+import { ApplicantsController } from './applicants/applicants.controller';
+import { ApplicantsService } from './applicants/applicants.service';
+import { AssessmentTripsRepository } from './assessments/assessment-trips.repository';
+import { AssessmentsController } from './assessments/assessments.controller';
+import { AssessmentsService } from './assessments/assessments.service';
 import { ClaimsController } from './claims/claims.controller';
-import { ClaimsRepository } from './claims/claims.repository';
 import { ClaimsService } from './claims/claims.service';
-import { MyClaimsController } from './claims/my-claims.controller';
-import { MyClaimsService } from './claims/my-claims.service';
-import { ClientReportController } from './client-report/client-report.controller';
-import { ClientReportService } from './client-report/client-report.service';
-import { ClientTripsController } from './client-trips/client-trips.controller';
-import { ClientTripsService } from './client-trips/client-trips.service';
-import { InsuranceClient, InsuranceClientSchema } from './clients/client.model';
-import { ClientsController } from './clients/clients.controller';
-import { ClientsRepository } from './clients/clients.repository';
-import { ClientsService } from './clients/clients.service';
+import { InsuranceRecordsService } from './insurance-records.service';
+import { InsuranceApplicant, InsuranceApplicantSchema } from './models/applicant.model';
+import { InsuranceAssessment, InsuranceAssessmentSchema } from './models/assessment.model';
+import { InsuranceClaim, InsuranceClaimSchema } from './models/claim.model';
 import { MyInsuranceController } from './my-insurance/my-insurance.controller';
 import { MyInsuranceService } from './my-insurance/my-insurance.service';
-import { OverviewController } from './overview/overview.controller';
-import { OverviewService } from './overview/overview.service';
-import { ProgressService } from './progress/progress.service';
+import { InsuranceOverviewController } from './overview/overview.controller';
+import { InsuranceOverviewService } from './overview/overview.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
-      { name: InsuranceClient.name, schema: InsuranceClientSchema },
-      { name: Claim.name, schema: ClaimSchema },
+      { name: InsuranceApplicant.name, schema: InsuranceApplicantSchema },
+      { name: InsuranceAssessment.name, schema: InsuranceAssessmentSchema },
+      { name: InsuranceClaim.name, schema: InsuranceClaimSchema },
+      { name: Trip.name, schema: TripSchema },
     ]),
     AuthModule,
-    IncidentsModule,
+    ConsentsModule,
     OrganizationsModule,
     TransactionsModule,
     TripsModule,
+    UsersModule,
   ],
   controllers: [
-    ClientsController,
-    ClientTripsController,
-    ClientReportController,
-    MyInsuranceController,
+    ApplicantsController,
+    AssessmentsController,
     ClaimsController,
-    MyClaimsController,
-    OverviewController,
+    InsuranceOverviewController,
+    MyInsuranceController,
   ],
   providers: [
-    ClientsService,
-    ClientsRepository,
-    ClientTripsService,
-    ClientReportService,
-    MyInsuranceService,
-    ProgressService,
+    InsuranceRecordsService,
+    ApplicantsService,
+    AssessmentsService,
+    AssessmentTripsRepository,
     ClaimsService,
-    ClaimsRepository,
-    MyClaimsService,
-    OverviewService,
+    InsuranceOverviewService,
+    MyInsuranceService,
   ],
 })
 export class InsuranceModule {}

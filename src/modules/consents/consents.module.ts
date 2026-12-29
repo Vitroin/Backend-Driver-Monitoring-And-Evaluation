@@ -10,5 +10,6 @@ import { ConsentsService } from './consents.service';
   imports: [MongooseModule.forFeature([{ name: Consent.name, schema: ConsentSchema }]), UsersModule],
   controllers: [ConsentsController],
   providers: [ConsentsService, ConsentsRepository],
+  exports: [ConsentsService],
 })
 export class ConsentsModule {}

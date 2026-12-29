@@ -1,89 +1,155 @@
-import type { DataResponseDto } from '@common';
-import { UploadsService } from '@Core/uploads/uploads.service';
+import { conflict, invalid, notFound } from '@common/errors';
+import { egyptDay } from '@common/types';
 import type { Viewer } from '@modules/access';
 import { requireOrganization } from '@modules/organizations/require-organization';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Types, type UpdateQuery } from 'mongoose';
-import { toStatusCounts } from '../status-counts';
-import { ClaimStatus, type Claim } from './claim.model';
-import { type ClaimCountsDto, type ClaimDto, type ClaimsPageDto, toClaimForStaff } from './claim.response';
-import { ClaimsRepository, type ClaimRow } from './claims.repository';
-import type { ClaimNoteDto, ClaimsQueryDto, DecideClaimDto } from './dtos';
+import { TripDetailsService } from '@modules/trips/web/trip-details.service';
+import { TripsWebService } from '@modules/trips/web/trips-web.service';
+import { Injectable } from '@nestjs/common';
+import { mongo, Types, type UpdateQuery } from 'mongoose';
+import { AssessmentTripsRepository } from '../assessments/assessment-trips.repository';
+import type {
+  AccidentDto,
+  ClaimNoteDto,
+  ClaimsQueryDto,
+  OutcomeDto,
+  RegisterClaimDto,
+  ReopenDto,
+} from '../insurance.dto';
+import { activity, InsuranceRecordsService } from '../insurance-records.service';
+import { ApplicantActivityKind, type ApplicantDocument } from '../models/applicant.model';
+import { ClaimActivityKind, type ClaimDocument, ClaimStatus, type InsuranceClaim } from '../models/claim.model';
 
-/** The insurer's side of claims. Limited to the employee's own company: other claims are a 404. */
+const MAX_TRIES = 5;
+
+/** Accidents and their investigation. Claims staff decide who was at fault; Sahi's detections are evidence only. */
 @Injectable()
 export class ClaimsService {
   constructor(
-    private readonly claimsRepository: ClaimsRepository,
-    private readonly uploads: UploadsService,
+    private readonly records: InsuranceRecordsService,
+    private readonly tripsRepository: AssessmentTripsRepository,
+    private readonly tripDetailsService: TripDetailsService,
+    private readonly tripsWebService: TripsWebService,
   ) {}
 
-  /** One page, newest first. */
-  async list(employee: Viewer, { status, page, limit }: ClaimsQueryDto): Promise<DataResponseDto<ClaimsPageDto>> {
-    const filter = { organization: requireOrganization(employee.organization), ...(status && { status }) }; // Conditional Object Property Spreading
-    
-    const [rows, total] = await Promise.all([
-      this.claimsRepository.findWithNames(filter, page, limit),
-      this.claimsRepository.count(filter),
+  async list(employee: Viewer, { status }: ClaimsQueryDto) {
+    const filter = { organization: requireOrganization(employee.organization), ...(status && { status }) };
+    return this.records.describeClaims(await this.records.claims.find(filter).sort({ reportedAt: -1 }).exec());
+  }
+
+  async get(employee: Viewer, id: Types.ObjectId) {
+    return this.records.describeClaimDetail(await this.records.claim(employee, id));
+  }
+
+  /** For a client who reported the accident by phone. */
+  async register(employee: Viewer, { applicantId, ...accident }: RegisterClaimDto) {
+    const applicant = await this.records.applicant(employee, new Types.ObjectId(applicantId));
+    return this.open(applicant, accident, employee);
+  }
+
+  /** The accident must be on an insured day. The trip recorded at that moment, if any, becomes the evidence. */
+  async open(applicant: ApplicantDocument, accident: AccidentDto, reporter: Viewer) {
+    const { _id, organization, driver, policy } = applicant;
+    const day = egyptDay(accident.occurredAt);
+    if (!policy || day < policy.startsOn || day > policy.renewsOn) {
+      throw invalid('insurance.errors.notCovered', 'The accident is outside the policy’s dates');
+    }
+    const now = new Date();
+    const claim = await this.createWithReference(organization, {
+      ...accident,
+      organization,
+      applicant: _id,
+      driver,
+      policyNumber: policy.number,
+      trip: await this.tripsRepository.findAt(driver, accident.occurredAt),
+      reportedAt: now,
+      reportedBy: reporter._id,
+      activity: [activity(ClaimActivityKind.REPORTED, reporter._id, null, now)],
+    });
+    const line = activity(ApplicantActivityKind.ACCIDENT_REPORTED, reporter._id, claim.reference, now);
+    await this.records.applicants.updateOne({ _id }, { $push: { activity: line } }).exec();
+    return (await this.records.describeClaims([claim]))[0];
+  }
+
+  async addNote(employee: Viewer, id: Types.ObjectId, { note }: ClaimNoteDto) {
+    return this.change(employee, id, ClaimStatus.OPEN, {
+      $push: { notes: { _id: new Types.ObjectId(), author: employee._id, at: new Date(), text: note } },
+    });
+  }
+
+  async close(employee: Viewer, id: Types.ObjectId, { finding, note }: OutcomeDto) {
+    return this.change(employee, id, ClaimStatus.OPEN, {
+      $set: { status: ClaimStatus.CLOSED, finding, closedAt: new Date(), closedBy: employee._id },
+      $push: { activity: activity(ClaimActivityKind.CLOSED, employee._id, note) },
+    });
+  }
+
+  async reopen(employee: Viewer, id: Types.ObjectId, { note }: ReopenDto) {
+    return this.change(employee, id, ClaimStatus.CLOSED, {
+      $set: { status: ClaimStatus.OPEN, finding: null, closedAt: null, closedBy: null },
+      $push: { activity: activity(ClaimActivityKind.REOPENED, employee._id, note) },
+    });
+  }
+
+  /** The one trip recorded at the time. Looking at it is written to the timeline, once per person and day. */
+  async evidence(employee: Viewer, id: Types.ObjectId) {
+    const claim = await this.records.claim(employee, id);
+    const trip = requireTrip(claim);
+    const today = egyptDay(new Date());
+    const seenToday = claim.activity.some(
+      ({ kind, by, at }) =>
+        kind === ClaimActivityKind.EVIDENCE_VIEWED && by?.equals(employee._id) && egyptDay(at) === today,
+    );
+    if (!seenToday) {
+      const line = activity(ClaimActivityKind.EVIDENCE_VIEWED, employee._id);
+      await this.records.claims.updateOne({ _id: id }, { $push: { activity: line } }).exec();
+    }
+    const [described, events, route] = await Promise.all([
+      this.tripsWebService.describeOne(claim.organization, trip),
+      this.tripDetailsService.eventsOf(employee, trip),
+      this.tripDetailsService.routeOf(trip),
     ]);
-    return {
-      message: 'Claims',
-      data: {
-        claims: rows.map((claim) => toClaimForStaff(claim, this.uploads)),
-        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-      },
-    };
+    return { trip: described, events, route };
   }
 
-  async get(employee: Viewer, claimId: Types.ObjectId): Promise<DataResponseDto<ClaimDto>> {
-    return { message: 'Claim', data: toClaimForStaff(await this.findOwn(employee, claimId), this.uploads) };
+  async evidenceSignals(employee: Viewer, id: Types.ObjectId) {
+    return this.tripDetailsService.signalsOf(requireTrip(await this.records.claim(employee, id)));
   }
 
-  /** For the overview: how many claims the company has, by status. */
-  async count(employee: Viewer): Promise<ClaimCountsDto> {
-    const organization = requireOrganization(employee.organization);
-    return toStatusCounts(ClaimStatus, await this.claimsRepository.countByStatus(organization));
+  /** CL-2026-0001, 0002, … Another claim may take the number first, so it tries again. */
+  private async createWithReference(
+    organization: Types.ObjectId,
+    fields: Partial<InsuranceClaim>,
+  ): Promise<ClaimDocument> {
+    for (let attempt = 1; ; attempt++) {
+      const number = (await this.records.claims.countDocuments({ organization }).exec()) + attempt;
+      const reference = `CL-${new Date().getFullYear()}-${String(number).padStart(4, '0')}`;
+      try {
+        return await new this.records.claims({ ...fields, reference }).save();
+      } catch (error) {
+        if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
+        if (error.keyPattern?.occurredAt) {
+          throw conflict('insurance.errors.alreadyReported', 'This accident is already reported');
+        }
+        if (attempt === MAX_TRIES) throw error;
+      }
+    }
   }
 
-  /** Allowed at any time, also after the decision. */
-  async addNote(employee: Viewer, claimId: Types.ObjectId, { text }: ClaimNoteDto): Promise<DataResponseDto<ClaimDto>> {
-    const claim = await this.findOwn(employee, claimId);
-    await this.change(claim, { $push: { notes: noteBy(employee, text) } });
-    return { ...(await this.get(employee, claimId)), message: 'Note added' };
-  }
-
-  async decide(employee: Viewer, claimId: Types.ObjectId, dto: DecideClaimDto): Promise<DataResponseDto<ClaimDto>> {
-    const claim = await this.findOwn(employee, claimId);
-    if (claim.status !== ClaimStatus.OPEN) throw new ConflictException(`This claim is already ${claim.status}`);
-    await this.change(claim, {
-      $set: { status: dto.status, decisionReason: dto.reason, decidedBy: employee._id, decidedAt: new Date() },
-    });
-    return { ...(await this.get(employee, claimId)), message: `Claim ${dto.status}` };
-  }
-
-  /** Back to open, so the client can add evidence again. The old decision is kept as a note. */
-  async reopen(employee: Viewer, claimId: Types.ObjectId, { text }: ClaimNoteDto): Promise<DataResponseDto<ClaimDto>> {
-    const claim = await this.findOwn(employee, claimId);
-    if (claim.status === ClaimStatus.OPEN) throw new ConflictException('This claim is already open');
-    await this.change(claim, {
-      $set: { status: ClaimStatus.OPEN, decisionReason: null, decidedBy: null, decidedAt: null },
-      $push: { notes: noteBy(employee, `Reopened: ${text} (it was ${claim.status}: ${claim.decisionReason})`) },
-    });
-    return { ...(await this.get(employee, claimId)), message: 'Claim reopened' };
-  }
-
-  private async change({ _id, status }: ClaimRow, update: UpdateQuery<Claim>) {
-    // The status is part of the filter, so two employees can't decide the same claim at the same moment
-    const changed = await this.claimsRepository.updateOne({ _id, status }, update);
-    if (!changed) throw new ConflictException('Someone else just changed this claim. Please read it again');
-  }
-
-  private async findOwn(employee: Viewer, _id: Types.ObjectId): Promise<ClaimRow> {
-    const organization = requireOrganization(employee.organization);
-    const claim = await this.claimsRepository.findOneWithNames({ _id, organization });
-    if (!claim) throw new NotFoundException('Claim not found');
-    return claim;
+  private async change(employee: Viewer, id: Types.ObjectId, from: ClaimStatus, update: UpdateQuery<InsuranceClaim>) {
+    await this.records.claim(employee, id); // 404 for another insurer's claim
+    const claim = await this.records.claims
+      .findOneAndUpdate({ _id: id, status: from }, update, { returnDocument: 'after' })
+      .exec();
+    if (!claim) {
+      throw from === ClaimStatus.OPEN
+        ? conflict('insurance.errors.claimClosed', 'This claim is closed')
+        : conflict('insurance.errors.claimOpen', 'This claim is open');
+    }
+    return this.records.describeClaimDetail(claim);
   }
 }
 
-const noteBy = (employee: Viewer, text: string) => ({ author: employee._id, text, writtenAt: new Date() });
+function requireTrip({ trip }: ClaimDocument): Types.ObjectId {
+  if (!trip) throw notFound('No trip was recorded at that time', 'insurance.errors.noRecording');
+  return trip;
+}

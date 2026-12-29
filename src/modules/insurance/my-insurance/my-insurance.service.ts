@@ -1,149 +1,99 @@
-import type { DataResponseDto, MessageResponseDto } from '@common';
-import { egyptDay } from '@common/types';
+import { conflict, notFound } from '@common/errors';
 import type { Viewer } from '@modules/access';
 import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { TripRecordingService } from '@modules/trips/recording/trip-recording.service';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ClientStatus } from '../clients/client.model';
-import { ClientsRepository } from '../clients/clients.repository';
-import type { OfferDto } from '../clients/dtos';
-import { type InsuranceTripDto, toInsuranceTrip } from '../progress/insurance-trip.response';
-import { ProgressService } from '../progress/progress.service';
-import type { AcceptTermsDto } from './accept-terms.dto';
-import type { MyInsuranceDto } from './my-insurance.response';
+import { Injectable } from '@nestjs/common';
+import { AssessmentTripsRepository } from '../assessments/assessment-trips.repository';
+import { ClaimsService } from '../claims/claims.service';
+import type { AccidentDto } from '../insurance.dto';
+import { activity, InsuranceRecordsService, toPolicy } from '../insurance-records.service';
+import { ApplicantActivityKind, type ApplicantDocument, ApplicantStage } from '../models/applicant.model';
+import { AssessmentKind, AssessmentStatus } from '../models/assessment.model';
 
-/** The client's side of an insurance application: read the terms, accept or refuse, drive the trips, or stop. */
+/** The client's side: read what the insurer asks for, accept or refuse, drive the trips, report an accident. */
 @Injectable()
 export class MyInsuranceService {
   constructor(
-    private readonly clientsRepository: ClientsRepository,
-    private readonly organizationsService: OrganizationsService,
+    private readonly records: InsuranceRecordsService,
+    private readonly claimsService: ClaimsService,
+    private readonly tripsRepository: AssessmentTripsRepository,
     private readonly tripRecordingService: TripRecordingService,
-    private readonly progressService: ProgressService,
+    private readonly organizationsService: OrganizationsService,
   ) {}
 
-  async get(driver: Viewer): Promise<DataResponseDto<MyInsuranceDto>> {
-    const client = await this.findMine(driver);
-    const { organization, car, requiredTrips, minTripKm, status, acceptedAt } = client;
-    const { yearlyPriceEgp, declineReason, insuredFrom, insuredUntil } = client;
-    const [insurer, tripCounts] = await Promise.all([
+  async get(driver: Viewer) {
+    const { _id, organization, stage, policy } = await this.findMine(driver);
+    const [insurer, [latest], claims] = await Promise.all([
       this.organizationsService.getById(organization.toString()),
-      this.progressService.countTrips([client]),
+      this.records.assessmentsOf(_id),
+      this.records.claimsOf(_id).then((found) => this.records.describeClaims(found)),
     ]);
+    const detail = latest ? await this.records.describeDetail(latest) : null;
     return {
-      message: 'My insurance application',
-      data: {
-        insurer: insurer.name,
-        car,
-        requiredTrips,
-        minTripKm,
-        tripCounts: tripCounts.get(client._id.toString())!,
-        status,
-        acceptedAt: acceptedAt?.toISOString() ?? null,
-        yearlyPriceEgp,
-        declineReason,
-        insuredFrom,
-        insuredUntil,
-      },
+      insurerName: insurer.name,
+      stage,
+      assessment: detail?.assessment ?? null,
+      trips: detail?.trips ?? [],
+      policy: toPolicy(policy),
+      claims,
     };
   }
 
-  /** From now on the insurer can see the trips the client starts for it. */
-  async accept(driver: Viewer, terms: AcceptTermsDto): Promise<MessageResponseDto> {
-    const accepted = await this.clientsRepository.updateOne(
-      { driver: driver._id, status: ClientStatus.INVITED, ...terms },
-      { $set: { status: ClientStatus.IN_PROGRESS, acceptedAt: new Date() } },
-    );
-    if (!accepted) {
-      const { status } = await this.findMine(driver);
-      throw new ConflictException(
-        status === ClientStatus.INVITED ? 'The terms have changed. Please read them again' : alreadyMessage(status),
-      );
+  /** Nothing is recorded for the insurer before the client accepts. A refusal is final. */
+  async answer(driver: Viewer, accepts: boolean) {
+    const applicant = await this.findMine(driver);
+    const status = accepts ? AssessmentStatus.RECORDING : AssessmentStatus.REFUSED;
+    const assessment = await this.records.assessments
+      .findOneAndUpdate(
+        { applicant: applicant._id, status: AssessmentStatus.INVITED },
+        { $set: { status, consentedAt: accepts ? new Date() : null } },
+      )
+      .exec();
+    if (!assessment) throw conflict('insurance.errors.stage', 'Nothing is waiting for your answer');
+    const kind = accepts ? ApplicantActivityKind.CONSENTED : ApplicantActivityKind.REFUSED;
+    // Refusing a renewal doesn't end the policy
+    const follows = assessment.kind === AssessmentKind.INITIAL;
+    await this.records.applicants
+      .updateOne(
+        { _id: applicant._id },
+        {
+          ...(follows && { $set: { stage: accepts ? ApplicantStage.RECORDING : ApplicantStage.REFUSED } }),
+          $push: { activity: activity(kind, driver._id) },
+        },
+      )
+      .exec();
+    return this.get(driver);
+  }
+
+  /** Starts a trip the insurer will see; the client's phone records it. One at a time, and it can't be taken back. */
+  async startTrip(driver: Viewer) {
+    const applicant = await this.findMine(driver);
+    const [assessment] = await this.records.assessmentsOf(applicant._id);
+    if (assessment?.status !== AssessmentStatus.RECORDING) {
+      throw conflict('insurance.errors.stage', 'Your insurer is not asking for trips');
     }
-    return { message: 'You accepted. You can now start your insurance trips' };
-  }
-
-  async refuse(driver: Viewer): Promise<MessageResponseDto> {
-    await this.end(driver, [ClientStatus.INVITED], ClientStatus.REFUSED);
-    return { message: 'You refused. The insurance company will not see any trips' };
-  }
-
-  /** Insured for one year, starting today. */
-  async acceptOffer(driver: Viewer, { yearlyPriceEgp }: OfferDto): Promise<MessageResponseDto> {
-    const insuredFrom = egyptDay(new Date());
-    const insuredUntil = lastDayOfYear(insuredFrom);
-    const accepted = await this.clientsRepository.updateOne(
-      { driver: driver._id, status: ClientStatus.OFFERED, yearlyPriceEgp },
-      { $set: { status: ClientStatus.INSURED, insuredFrom, insuredUntil } },
-    );
-    if (!accepted) {
-      const { status } = await this.findMine(driver);
-      throw new ConflictException(
-        status === ClientStatus.OFFERED ? 'The price has changed. Please read it again' : alreadyMessage(status),
-      );
+    if (await this.tripsRepository.hasUnfinished(assessment._id)) {
+      throw conflict('insurance.errors.tripRunning', 'Your last trip is not finished yet');
     }
-    return { message: `You are insured until ${insuredUntil}` };
-  }
-
-  async refuseOffer(driver: Viewer): Promise<MessageResponseDto> {
-    await this.end(driver, [ClientStatus.OFFERED], ClientStatus.REFUSED);
-    return { message: 'You refused the price. The insurance company can no longer see your trips' };
-  }
-
-  /** For a client who accepted and changed their mind, until the insurer decides. The insurer loses access to their trips. */
-  async stop(driver: Viewer): Promise<MessageResponseDto> {
-    await this.end(driver, [ClientStatus.IN_PROGRESS, ClientStatus.UNDER_REVIEW], ClientStatus.STOPPED);
-    return { message: 'You stopped. The insurance company can no longer see your trips' };
-  }
-
-  /** Starts recording a trip for the insurer. */
-  async startTrip(driver: Viewer): Promise<DataResponseDto<InsuranceTripDto>> {
-    const client = await this.findMine(driver);
-    if (client.status !== ClientStatus.IN_PROGRESS) throw new ConflictException(alreadyMessage(client.status));
-
-    // Unfinished trips may still count, so the client never drives more trips than asked
-    const { valid, unfinished } = (await this.progressService.countTrips([client])).get(client._id.toString())!;
-    if (valid + unfinished >= client.requiredTrips) {
-      throw new ConflictException('Your last trip is not finished yet. You may not need another one');
-    }
-
-    const { settings } = await this.organizationsService.getById(client.organization.toString());
-    const trip = await this.tripRecordingService.start({
+    const { settings } = await this.organizationsService.getById(applicant.organization.toString());
+    await this.tripRecordingService.start({
       driver: driver._id,
-      organization: client.organization,
-      vehicle: client.car,
+      organization: applicant.organization,
+      vehicle: applicant.car,
       speedLimitKmh: settings.speedLimitKmh,
+      assessment: assessment._id,
     });
-    return { message: 'Recording started. This trip is for your insurance company', data: toInsuranceTrip(trip, client.minTripKm) };
+    return this.get(driver);
   }
 
-  /** The trips the client started for the insurer, newest first. */
-  async listTrips(driver: Viewer): Promise<DataResponseDto<InsuranceTripDto[]>> {
-    const { minTripKm } = await this.findMine(driver);
-    const trips = await this.tripRecordingService.findOfDrivers([driver._id]);
-    return { message: 'My insurance trips', data: trips.map((trip) => toInsuranceTrip(trip, minTripKm)) };
+  async reportAccident(driver: Viewer, accident: AccidentDto) {
+    return this.claimsService.open(await this.findMine(driver), accident, driver);
   }
 
-  private async end(driver: Viewer, from: ClientStatus[], to: ClientStatus) {
-    const { status } = await this.findMine(driver);
-    const ended = await this.clientsRepository.updateOne({ driver: driver._id, status: { $in: from } }, { $set: { status: to } });
-    if (!ended) throw new ConflictException(alreadyMessage(status));
+  private async findMine(driver: Viewer): Promise<ApplicantDocument> {
+    await this.records.refresh({ driver: driver._id });
+    const applicant = await this.records.applicants.findOne({ driver: driver._id }).exec();
+    if (!applicant) throw notFound('You have no insurance application', 'insurance.errors.noApplication');
+    return applicant;
   }
-
-  private async findMine(driver: Viewer) {
-    await this.progressService.moveFinishedToReview({ driver: driver._id });
-    const client = await this.clientsRepository.findOne({ driver: driver._id });
-    if (!client) throw new NotFoundException('You have no insurance application');
-    return client;
-  }
-}
-
-const alreadyMessage = (status: ClientStatus) => `Not possible: your application is ${status}`;
-
-/** The last day of the year that starts on this day: "2026-12-28" → "2027-12-27". */
-export function lastDayOfYear(firstDay: string): string {
-  const day = new Date(firstDay);
-  day.setUTCFullYear(day.getUTCFullYear() + 1);
-  day.setUTCDate(day.getUTCDate() - 1);
-  return day.toISOString().slice(0, 10);
 }

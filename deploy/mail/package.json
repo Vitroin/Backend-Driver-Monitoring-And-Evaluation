@@ -1,0 +1,6 @@
+{
+  "name": "sahi-mail",
+  "private": true,
+  "type": "module",
+  "dependencies": { "nodemailer": "^10.1.0" }
+}

@@ -25,6 +25,8 @@ npx vercel deploy --prod
 - The web app calls the API directly. `APP_CLIENT_URL` is the only origin a browser may call it from.
 - `TRUSTED_PROXIES=2`: Railway sends `X-Forwarded-For: <visitor>, <its own edge>` and drops what the visitor sent.
 - The API's address is also in the Frontend: `src/environments/environment.online.ts`.
-- **No email is sent.** Railway blocks SMTP on this plan (ports 465 and 587 time out, 2026-12-29). Invitations and forgotten
-  passwords don't work until the plan changes or the API sends through a mail service's HTTP API.
+- **Email.** Railway blocks SMTP on this plan (ports 465 and 587 time out, 2026-12-29). `deploy/mail` is a Vercel function
+  that sends through the same Gmail account. It needs `MAILER_USERNAME`, `MAILER_PASSWORD` and `MAIL_RELAY_TOKEN` on Vercel;
+  the `api` service needs `MAIL_RELAY_URL` (`https://<its address>/api/send`) and the same `MAIL_RELAY_TOKEN`. Without them
+  invitations and password resets are not delivered.
 - MongoDB has no backups yet.

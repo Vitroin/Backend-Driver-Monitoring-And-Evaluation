@@ -10,8 +10,17 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
-import { mongo, Types } from 'mongoose';
-import { ChangeOwnerDto, CreateOrganizationDto, InviteEmployeeDto, UpdateEmployeePermissionsDto, UpdateSettingsDto } from './dtos';
+import { type HydratedDocument, mongo, Types } from 'mongoose';
+import {
+  ChangeOwnerDto,
+  CreateOrganizationDto,
+  InviteEmployeeDto,
+  RegisterOrganizationDto,
+  UpdateEmployeePermissionsDto,
+  UpdateSettingsDto,
+} from './dtos';
+import type { Organization } from './organization.model';
+import type { OrganizationSummaryDto } from './response/organization-summary.response';
 import { OrganizationsFactory } from './organizations.factory';
 import { OrganizationsRepository } from './organizations.repository';
 import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
@@ -75,6 +84,55 @@ export class OrganizationsService {
       success: true,
       data: organizations,
     };
+  }
+
+  /** Every organization with its owner and how many people it has, by name. */
+  async listOrganizations(): Promise<OrganizationSummaryDto[]> {
+    return this.summarize(await this.organizationsRepository.find({}, undefined, { sort: { name: 1 } }));
+  }
+
+  /** createOrganization, with the web app's fields. */
+  async registerOrganization({ name, type, owner }: RegisterOrganizationDto): Promise<OrganizationSummaryDto> {
+    const { data } = await this.createOrganization({
+      name,
+      organizationType: type,
+      fullName: owner.name,
+      email: owner.email,
+    });
+    const [organization] = await this.summarize([data]);
+    return organization;
+  }
+
+  private async summarize(organizations: HydratedDocument<Organization>[]): Promise<OrganizationSummaryDto[]> {
+    const ownerIds = organizations.flatMap(({ organizationOwner }) => organizationOwner ?? []);
+    const [owners, counts] = await Promise.all([
+      this.usersService.findByIds(ownerIds),
+      this.usersService.countByOrganizationAndRole(),
+    ]);
+    const countOf = (id: Types.ObjectId, role: UserRole) =>
+      counts.find(({ _id }) => _id.role === role && _id.organization.equals(id))?.count ?? 0;
+
+    return organizations.map((organization) => {
+      const { _id, name, organizationType, organizationOwner, settings } = organization;
+      const owner = owners.find((user) => organizationOwner?.equals(user._id));
+      return {
+        _id: _id.toString(),
+        name,
+        type: organizationType,
+        settings: {
+          passThreshold: settings.passThreshold,
+          speedLimitKmh: settings.speedLimitKmh,
+          fleet: null,
+          assessment: null,
+        },
+        owner: owner
+          ? { _id: owner.id as string, name: owner.fullName, email: owner.email, status: owner.status }
+          : null,
+        employeeCount: countOf(_id, EMPLOYEE_ROLES[organizationType]),
+        driverCount: countOf(_id, UserRole.DRIVER),
+        createdAt: (organization.get('createdAt') as Date).toISOString(),
+      };
+    });
   }
 
   // id is the logged-in user's organization; the super admin has none, so it can be missing
@@ -175,6 +233,18 @@ export class OrganizationsService {
     }
 
     await this.authService.resendInvitation(employee);
+    return { message: 'Invitation sent' };
+  }
+
+  /** Emails a new activation link to an owner who hasn't activated yet. */
+  async resendOwnerInvitation(organizationId: Types.ObjectId) {
+    const { organizationOwner } = await this.getById(organizationId.toString());
+    const owner = organizationOwner && (await this.usersService.findById(organizationOwner.toString()));
+    if (!owner) throw new NotFoundException('This organization has no owner');
+    if (owner.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new ConflictException('The owner has already activated their account');
+    }
+    await this.authService.resendInvitation(owner);
     return { message: 'Invitation sent' };
   }
 

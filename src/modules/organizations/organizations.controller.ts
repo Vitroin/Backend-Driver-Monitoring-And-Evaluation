@@ -22,14 +22,49 @@ import {
   type InviteEmployeeDto,
   InviteEmployeeSchema,
   type UpdateEmployeePermissionsDto,
+  registerOrganizationSchema,
+  type RegisterOrganizationDto,
   type UpdateSettingsDto,
   updateEmployeePermissionsSchema,
   updateSettingsSchema,
 } from './dtos';
+import { organizationSummarySchema, type OrganizationSummaryDto } from './response/organization-summary.response';
 
 @Controller('organizations')
 export class OrganizationsController {
   constructor(private readonly organizationsService: OrganizationsService) {}
+
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List every organization with its owner and how many people it has' })
+  @ApiResponse({ status: 200, standardSchema: organizationSummarySchema.array() })
+  @AllowedRoles([UserRole.SUPER_ADMIN])
+  @Get()
+  listOrganizations(): Promise<OrganizationSummaryDto[]> {
+    return this.organizationsService.listOrganizations();
+  }
+
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create an organization and invite its owner by email' })
+  @ApiResponse({ status: 201, standardSchema: organizationSummarySchema })
+  @ApiResponse({ status: 409, description: 'An organization of this type already has this name' })
+  @AllowedRoles([UserRole.SUPER_ADMIN])
+  @Post()
+  registerOrganization(
+    @Body({ schema: registerOrganizationSchema }) dto: RegisterOrganizationDto,
+  ): Promise<OrganizationSummaryDto> {
+    return this.organizationsService.registerOrganization(dto);
+  }
+
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Email the owner a new activation link' })
+  @ApiParam({ name: 'organizationId', type: String, example: '9f3175354c863c635b87ad30' })
+  @ApiResponse({ status: 201, standardSchema: BaseResponseSchema() })
+  @ApiResponse({ status: 409, description: 'The owner has already activated their account' })
+  @AllowedRoles([UserRole.SUPER_ADMIN])
+  @Post(':organizationId/owner/invitation')
+  resendOwnerInvitation(@Param('organizationId', ParseObjectIdPipe) organizationId: Types.ObjectId) {
+    return this.organizationsService.resendOwnerInvitation(organizationId);
+  }
 
   @ApiOperation({
     summary: 'List all organizations',

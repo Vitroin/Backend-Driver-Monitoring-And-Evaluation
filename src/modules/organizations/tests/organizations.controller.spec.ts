@@ -12,7 +12,14 @@ describe('OrganizationsController', () => {
   const reflector = new Reflector();
   const id = new Types.ObjectId();
 
-  it.each(['getAllOrganizations', 'createOrganization', 'changeOwner'] as const)('%s is for super admins', (route) => {
+  it.each([
+    'listOrganizations',
+    'registerOrganization',
+    'resendOwnerInvitation',
+    'getAllOrganizations',
+    'createOrganization',
+    'changeOwner',
+  ] as const)('%s is for super admins', (route) => {
     expect(reflector.get(AllowedRoles, controller[route])).toEqual([UserRole.SUPER_ADMIN]);
   });
 

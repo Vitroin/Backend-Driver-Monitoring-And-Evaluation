@@ -3,3 +3,4 @@ export * from './create-organization.dto';
 export * from './invite-employee.dto';
 export * from './update-settings.dto';
 export * from './update-employee-permissions.dto';
+export * from './register-organization.dto';

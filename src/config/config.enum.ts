@@ -12,6 +12,7 @@ export enum ConfigNames {
 
   REDIS_HOST = 'redis.host',
   REDIS_PORT = 'redis.port',
+  REDIS_PASSWORD = 'redis.password',
 
   APP_PORT = 'app.port',
   APP_TRUSTED_PROXIES = 'app.trustedProxies',

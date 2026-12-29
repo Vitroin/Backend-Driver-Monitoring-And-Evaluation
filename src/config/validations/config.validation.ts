@@ -17,6 +17,7 @@ export const environmentVariablesValidationSchema = z.object({
 
   REDIS_HOST: z.string().nonempty({ message: 'REDIS_HOST is required' }),
   REDIS_PORT: z.coerce.number().default(6379),
+  REDIS_PASSWORD: z.string().optional(),
 
   OTP_EXPIRY_MINUTES: z.coerce.number().default(5),
   OTP_SECRET: z.string().nonempty({ message: 'OTP_SECRET is required' }),

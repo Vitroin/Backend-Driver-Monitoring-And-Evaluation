@@ -11,6 +11,7 @@ import { ConfigNames } from '@config';
         connection: {
           host: configService.getOrThrow(ConfigNames.REDIS_HOST),
           port: Number(configService.getOrThrow(ConfigNames.REDIS_PORT)),
+          password: configService.get<string>(ConfigNames.REDIS_PASSWORD),
         },
       }),
     }),

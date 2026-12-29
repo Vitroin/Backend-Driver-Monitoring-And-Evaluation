@@ -12,7 +12,7 @@ import { CacheService } from './cache.service';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const redis = configService.getOrThrow('redis');
-        return { stores: [createKeyv(`redis://${redis.host}:${redis.port}`)] };
+        return { stores: [createKeyv({ url: `redis://${redis.host}:${redis.port}`, password: redis.password })] };
       },
     }),
   ],

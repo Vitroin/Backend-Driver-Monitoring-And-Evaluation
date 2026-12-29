@@ -1,6 +1,7 @@
 import { VehicleStatus } from '@common/enums';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { mongo, Types } from 'mongoose';
+import { createVehicleSchema } from './dtos';
 import { VehiclesService } from './vehicles.service';
 
 describe('VehiclesService', () => {
@@ -65,5 +66,14 @@ describe('VehiclesService', () => {
 
     repository.findOne.mockResolvedValueOnce(null);
     await expect(service.requireActive(organization, vehicleId.toString())).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe('vehicle requests from the web app', () => {
+  const calibration = { wheelCircumferenceM: 0.87, pulsesPerRevolution: 4, imuMounting: 'X-forward, Z-up' };
+
+  it('takes a school’s free-text type and calibration, and drops its empty fleet profile', () => {
+    const request = { label: 'Kart 1', type: 'Go-kart', calibration, fleet: null };
+    expect(createVehicleSchema.parse(request)).toEqual({ label: 'Kart 1', type: 'Go-kart', calibration });
   });
 });

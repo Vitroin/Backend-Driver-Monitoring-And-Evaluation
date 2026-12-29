@@ -82,6 +82,11 @@ export class VehiclesService {
       status: vehicle.status,
       speedLimitKmh: vehicle.speedLimitKmh,
       type: vehicle.type,
+      calibration: vehicle.calibration && {
+        wheelCircumferenceM: vehicle.calibration.wheelCircumferenceM,
+        pulsesPerRevolution: vehicle.calibration.pulsesPerRevolution,
+        imuMounting: vehicle.calibration.imuMounting,
+      },
       maxLoadKg: vehicle.maxLoadKg,
       hazmatApproved: vehicle.hazmatApproved,
       registrationExpiresOn: vehicle.registrationExpiresOn,

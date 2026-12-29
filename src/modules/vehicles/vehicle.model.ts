@@ -1,4 +1,4 @@
-import { VehicleStatus, VehicleType } from '@common/enums';
+import { VehicleStatus } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
@@ -6,6 +6,20 @@ export type VehicleDocument = HydratedDocument<Vehicle>;
 
 // Ignores case, so "Van 1" and "van 1" count as the same label
 export const VEHICLE_COLLATION = { locale: 'en', strength: 2 };
+
+/** What the in-vehicle unit needs to know about the vehicle it is fitted to. */
+@Schema({ _id: false })
+export class VehicleCalibration {
+  @Prop({ type: Number, required: true })
+  wheelCircumferenceM: number;
+
+  @Prop({ type: Number, required: true })
+  pulsesPerRevolution: number;
+
+  @Prop({ type: String, default: '' })
+  imuMounting: string;
+}
+export const VehicleCalibrationSchema = SchemaFactory.createForClass(VehicleCalibration);
 
 /** A vehicle owned by a driving school or a fleet company. */
 @Schema({ timestamps: true })
@@ -37,8 +51,13 @@ export class Vehicle {
   @Prop({ type: Number, default: null, min: 5, max: 120 })
   speedLimitKmh: number | null;
 
-  @Prop({ type: String, enum: VehicleType, default: null })
-  type: VehicleType | null;
+  // Free text, e.g. "Go-kart"; fleets use the VehicleType values
+  @Prop({ type: String, default: null })
+  type: string | null;
+
+  // null = never entered
+  @Prop({ type: VehicleCalibrationSchema, default: null })
+  calibration: VehicleCalibration | null;
 
   // ---------- checked when a trip is planned (planning/trip-safety.ts); null = not entered, not checked ----------
   @Prop({ type: Number, default: null, min: 1 })

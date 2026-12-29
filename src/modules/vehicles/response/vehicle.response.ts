@@ -1,4 +1,4 @@
-import { VehicleStatus, VehicleType } from '@common/enums';
+import { VehicleStatus } from '@common/enums';
 import { calendarDateSchema, objectIdSchema } from '@common/types';
 import { z } from 'zod';
 
@@ -11,7 +11,10 @@ export const vehicleResponseSchema = z.object({
   year: z.number().nullable().meta({ example: 2022 }),
   status: z.enum(VehicleStatus),
   speedLimitKmh: z.number().nullable().meta({ description: "null = the organization's limit applies", example: 80 }),
-  type: z.enum(VehicleType).nullable(),
+  type: z.string().nullable().meta({ example: 'Go-kart' }),
+  calibration: z
+    .object({ wheelCircumferenceM: z.number(), pulsesPerRevolution: z.number(), imuMounting: z.string() })
+    .nullable(),
   maxLoadKg: z.number().nullable().meta({ example: 1200 }),
   hazmatApproved: z.boolean(),
   registrationExpiresOn: calendarDateSchema.nullable(),

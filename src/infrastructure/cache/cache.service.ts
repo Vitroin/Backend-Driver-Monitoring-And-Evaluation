@@ -18,6 +18,13 @@ export class CacheService {
     return this.cacheManager.get<T>(key);
   }
 
+  /** When a key expires; undefined if it doesn't exist. */
+  async expiresAt(key: string): Promise<Date | undefined> {
+    // Not cacheManager.ttl(): it always answers undefined with this version of Keyv
+    const entry = await this.cacheManager.stores[0].getRaw(key);
+    return entry?.expires ? new Date(entry.expires) : undefined;
+  }
+
   async set<T>({ key, value, ttl }: SetOptions<T>): Promise<void> {
     await this.cacheManager.set(key, value, ttl === undefined ? undefined : ttl * 1000);
   }

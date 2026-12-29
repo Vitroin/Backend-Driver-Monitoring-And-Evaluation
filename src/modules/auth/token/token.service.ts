@@ -109,6 +109,11 @@ export class TokenService {
     return this.oneTimeTokens.issue(purpose, userId);
   }
 
+  /** The user and expiry of a token that still works, or null. Doesn't use it up. */
+  inspectOneTimeToken(purpose: OneTimeTokenPurpose, token: string) {
+    return this.oneTimeTokens.inspect(purpose, token);
+  }
+
   /** @returns The id of the user the token was issued for. Throws 401 if it is invalid, expired or used. */
   consumeOneTimeToken(purpose: OneTimeTokenPurpose, token: string): Promise<string> {
     return this.oneTimeTokens.consume(purpose, token);

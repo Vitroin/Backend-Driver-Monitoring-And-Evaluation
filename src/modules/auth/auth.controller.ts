@@ -39,6 +39,8 @@ import { AllowedRoles, BaseResponseSchema, CurrentSession, CurrentUser, Public, 
 import type { DataResponseDto, IdParam, MessageResponseDto, RequestSession } from '@common';
 import { UserRole } from '@common/enums';
 import type { UserDocument } from '@modules/users/user.model';
+import { inspectInvitationSchema, type InspectInvitationDto } from './dtos/inspect-invitation.dto';
+import { invitationResponseSchema, type InvitationResponseDto } from './response/invitation.response';
 
 const messageResponse = BaseResponseSchema();
 
@@ -118,6 +120,17 @@ export class AuthController {
     @Body({ schema: forcedPasswordChangeSchema }) dto: ForcedPasswordChangeDto,
   ): Promise<MessageResponseDto> {
     return this.authService.completeForcedPasswordChange(dto);
+  }
+
+  @ApiOperation({ summary: 'Show who an invitation link is for, without using it' })
+  @ApiResponse({ status: 200, standardSchema: invitationResponseSchema })
+  @ApiResponse({ status: 404, description: 'Unknown, used or expired' })
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  // The normal limit: people reopen the link, and the token is too long to guess
+  @Post('invitations/inspect')
+  inspectInvitation(@Body({ schema: inspectInvitationSchema }) dto: InspectInvitationDto): Promise<InvitationResponseDto> {
+    return this.authService.inspectInvitation(dto);
   }
 
   @ApiOperation({ summary: 'Activate an invited account by setting its password' })

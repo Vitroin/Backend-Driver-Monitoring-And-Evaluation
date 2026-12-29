@@ -2,6 +2,7 @@ export * from './accept-invitation.dto';
 export * from './change-password.dto';
 export * from './forced-change-password.dto';
 export * from './forgot-password.dto';
+export * from './inspect-invitation.dto';
 export * from './invite-user.dto';
 export * from './login.dto';
 export * from './password.schema';

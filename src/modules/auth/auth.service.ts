@@ -25,6 +25,7 @@ import type {
   ChangePasswordDto,
   ForcedPasswordChangeDto,
   ForgotPasswordDto,
+  InspectInvitationDto,
   InviteUserDto,
   LoginDto,
   RefreshTokenDto,
@@ -33,6 +34,7 @@ import type {
   ValidateResetPasswordOtpDto,
 } from './dtos';
 import { LoginDataDto, UserResponseDto } from './response';
+import type { InvitationResponseDto } from './response/invitation.response';
 
 const INVALID_OTP = 'Invalid or expired OTP. Please request a new password reset OTP.';
 
@@ -176,6 +178,24 @@ export class AuthService implements OnModuleInit {
 
     await this.transactions.afterCommit(() => this.sendInvitationEmail(user));
     return user;
+  }
+
+  /** Who an invitation link is for. The link still works afterwards. */
+  async inspectInvitation({ token }: InspectInvitationDto): Promise<InvitationResponseDto> {
+    const invitation = await this.tokenService.inspectOneTimeToken(OneTimeTokenPurpose.ACCOUNT_ACTIVATION, token);
+    const user = invitation && (await this.usersService.findById(invitation.userId));
+    const organization = user && (await this.usersService.findOrganizationOf(user.id));
+    if (!organization || user.status !== UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new NotFoundException('This invitation does not exist, was used, or has expired');
+    }
+    return {
+      name: user.fullName,
+      email: user.email,
+      username: user.username,
+      role: user.role,
+      organization: { _id: organization.id, name: organization.name, type: organization.type },
+      expiresAt: invitation.expiresAt.toISOString(),
+    };
   }
 
   async acceptInvitation(dto: AcceptInvitationDto): Promise<MessageResponseDto> {

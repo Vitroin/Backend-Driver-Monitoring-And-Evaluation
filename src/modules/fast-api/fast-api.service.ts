@@ -18,7 +18,7 @@ export class FastApiService {
   }
 
   async FastApiHealthCheck() {
-    const response = await getFetch(this.baseUrl, this.serviceToken, fastapiEndpoints.healthCheck, 'GET');
+    const response = await getFetch(this.baseUrl, this.serviceToken, fastapiEndpoints.healthCheck, 'POST');
     if (!response.ok) throw new Error(`Failed to connect to FastAPI: ${response.status} ${response.statusText}`);
 
     return response.json();

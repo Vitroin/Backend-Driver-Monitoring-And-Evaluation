@@ -2,7 +2,7 @@ import { DefectArea, DefectOutcome } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
 
-/** A problem with a vehicle, reported from one of the driver's trips. Open until a manager gives it an outcome. */
+/** A problem with a fleet vehicle. Open until a manager closes its exception. */
 @Schema({ timestamps: true })
 export class Defect {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Organization', required: true })
@@ -11,14 +11,14 @@ export class Defect {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Vehicle', required: true })
   vehicle: Types.ObjectId;
 
-  // The trip's driver, so a manager sees the reports of the drivers they look after
+  // Who reported it: usually a driver, sometimes staff
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User', required: true })
   driver: Types.ObjectId;
 
   @Prop({ type: String, enum: DefectArea, required: true })
   area: DefectArea;
 
-  @Prop({ type: String, required: true })
+  @Prop({ type: String, default: '' })
   note: string;
 
   // null = still open

@@ -1,11 +1,16 @@
-import type { DataResponseDto } from '@common';
 import { VehicleStatus } from '@common/enums';
+import { conflict, invalid, notFound } from '@common/errors';
+import { Defect } from '@modules/defects/defect.model';
+import type { OrganizationDocument } from '@modules/organizations/organization.model';
+import { OrganizationTypes } from '@modules/organizations/organizations.enum';
+import { OrganizationsService } from '@modules/organizations/organizations.service';
 import { requireOrganization } from '@modules/organizations/require-organization';
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { mongo, Types } from 'mongoose';
-import type { CreateVehicleDto, UpdateVehicleDto, VehiclesQueryDto } from './dtos';
-import type { VehicleResponseDto } from './response';
-import type { VehicleDocument } from './vehicle.model';
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, mongo, Types } from 'mongoose';
+import type { CreateVehicleDto, FleetProfileDto, UpdateVehicleDto, VehiclesQueryDto } from './dtos';
+import type { Vehicle, VehicleDocument } from './vehicle.model';
+import { type OpenDefect, toVehicleDto, type VehicleDto, WEB_STATUS } from './vehicle.mapper';
 import { VehiclesRepository } from './vehicles.repository';
 
 // The logged-in user's organization; the super admin has none
@@ -13,49 +18,117 @@ type OrganizationId = Types.ObjectId | null | undefined;
 
 @Injectable()
 export class VehiclesService {
-  constructor(private readonly vehiclesRepository: VehiclesRepository) {}
+  constructor(
+    private readonly vehiclesRepository: VehiclesRepository,
+    private readonly organizationsService: OrganizationsService,
+    // The reports themselves are handled by FleetModule
+    @InjectModel(Defect.name) private readonly defectModel: Model<Defect>,
+  ) {}
 
-  async list(organizationId: OrganizationId, { status }: VehiclesQueryDto): Promise<DataResponseDto<VehicleResponseDto[]>> {
-    const organization = requireOrganization(organizationId);
-    const vehicles = await this.vehiclesRepository.findInOrganization(organization, status);
-    return { message: 'Vehicles', data: vehicles.map((vehicle) => this.toResponse(vehicle)) };
+  async list(organizationId: OrganizationId, { status }: VehiclesQueryDto = {}): Promise<VehicleDto[]> {
+    const organization = await this.organizationOf(organizationId);
+    return this.describe(organization, await this.vehiclesRepository.findInOrganization(organization._id, status));
   }
 
-  async get(organizationId: OrganizationId, vehicleId: Types.ObjectId): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = requireOrganization(organizationId);
-    const vehicle = await this.vehiclesRepository.findOne({ _id: vehicleId, organization });
-    if (!vehicle) throw new NotFoundException('Vehicle not found');
-    return { message: 'Vehicle', data: this.toResponse(vehicle) };
+  async get(organizationId: OrganizationId, vehicleId: Types.ObjectId): Promise<VehicleDto> {
+    const organization = await this.organizationOf(organizationId);
+    const vehicle = await this.vehiclesRepository.findOne({ _id: vehicleId, organization: organization._id });
+    if (!vehicle) throw notFound('Vehicle not found');
+    return (await this.describe(organization, [vehicle]))[0];
   }
 
-  async create(organizationId: OrganizationId, dto: CreateVehicleDto): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = requireOrganization(organizationId);
-    const vehicle = await this.rejectDuplicates(() => this.vehiclesRepository.create({ ...dto, organization }));
-    return { message: 'Vehicle added', data: this.toResponse(vehicle) };
-  }
-
-  async update(
+  async create(
     organizationId: OrganizationId,
-    vehicleId: Types.ObjectId,
-    dto: UpdateVehicleDto,
-  ): Promise<DataResponseDto<VehicleResponseDto>> {
-    const organization = requireOrganization(organizationId);
-    // The organization is part of the filter, so another organization's vehicle is a 404 like a missing one
+    { fleet, label, type, calibration }: CreateVehicleDto,
+  ): Promise<VehicleDto> {
+    const organization = await this.organizationOf(organizationId);
+    const profile = this.profileFields(organization, fleet);
     const vehicle = await this.rejectDuplicates(() =>
-      this.vehiclesRepository.updateOne({ _id: vehicleId, organization }, { $set: dto }),
+      this.vehiclesRepository.create({
+        ...profile,
+        organization: organization._id,
+        label: checkedLabel(label || fleet?.plate),
+        type: type || [fleet?.make, fleet?.model].filter(Boolean).join(' ') || null,
+        calibration,
+      }),
     );
-    if (!vehicle) throw new NotFoundException('Vehicle not found');
-    return { message: 'Vehicle updated', data: this.toResponse(vehicle) };
+    return (await this.describe(organization, [vehicle]))[0];
   }
 
-  /** The vehicle for a new or changed trip: one of the organization's, and active. Used by trip planning. */
+  async update(organizationId: OrganizationId, vehicleId: Types.ObjectId, dto: UpdateVehicleDto): Promise<VehicleDto> {
+    const organization = await this.organizationOf(organizationId);
+    const filter = { _id: vehicleId, organization: organization._id }; // another company's vehicle is a 404
+    const current = await this.vehiclesRepository.findOne(filter);
+    if (!current) throw notFound('Vehicle not found');
+    const { label, type, calibration, fleet } = dto;
+    const fields: Partial<Vehicle> = {
+      ...(fleet && this.profileFields(organization, fleet)),
+      ...(label !== undefined && { label: checkedLabel(label || fleet?.plate || current.plate) }),
+      ...(type && { type }),
+      ...(calibration && { calibration }),
+    };
+    const vehicle = await this.rejectDuplicates(() => this.vehiclesRepository.updateOne(filter, { $set: fields }));
+    if (!vehicle) throw notFound('Vehicle not found');
+    return (await this.describe(organization, [vehicle]))[0];
+  }
+
+  async setStatus(organization: Types.ObjectId, vehicleId: Types.ObjectId, status: VehicleStatus): Promise<void> {
+    await this.vehiclesRepository.updateOne({ _id: vehicleId, organization }, { $set: { status } });
+  }
+
+  /** The vehicle for a new trip: one of the organization's, and active. */
   async requireActive(organization: Types.ObjectId, vehicleId: string): Promise<VehicleDocument> {
     const vehicle = await this.vehiclesRepository.findOne({ _id: vehicleId, organization });
-    if (!vehicle) throw new UnprocessableEntityException('Vehicle not found');
+    if (!vehicle) throw invalid('trips.create.errors.vehicle', 'Vehicle not found');
     if (vehicle.status !== VehicleStatus.ACTIVE) {
-      throw new UnprocessableEntityException(`This vehicle can't be used: its status is ${vehicle.status}`);
+      throw invalid(
+        'trips.create.errors.vehicleInactive',
+        `This vehicle can't be used: its status is ${vehicle.status}`,
+      );
     }
     return vehicle;
+  }
+
+  exists(organization: Types.ObjectId, vehicleId: string): Promise<boolean> {
+    return this.vehiclesRepository.exists({ _id: vehicleId, organization });
+  }
+
+  findById(vehicleId: Types.ObjectId): Promise<VehicleDocument | null> {
+    return this.vehiclesRepository.findById(vehicleId.toString());
+  }
+
+  async findLabels(ids: Types.ObjectId[]): Promise<{ _id: string; label: string }[]> {
+    if (!ids.length) return [];
+    const vehicles = await this.vehiclesRepository.find({ _id: { $in: ids } }, { label: 1 });
+    return vehicles.map(({ _id, label }) => ({ _id: _id.toString(), label }));
+  }
+
+  private organizationOf(organizationId: OrganizationId): Promise<OrganizationDocument> {
+    return this.organizationsService.getById(requireOrganization(organizationId).toString());
+  }
+
+  /** Fleets must describe the vehicle; nobody else can. */
+  private profileFields({ organizationType }: OrganizationDocument, fleet: FleetProfileDto | null): Partial<Vehicle> {
+    const isFleet = organizationType === OrganizationTypes.FLEET_COMPANY;
+    if (isFleet !== !!fleet) throw invalid('org.vehicles.errors.fleetOnly', 'Only fleets have a fleet profile');
+    if (!fleet) return {};
+    const { make, payloadKg, approvedForHazmat, status, ...same } = fleet;
+    const stored = Object.values(VehicleStatus).find((value) => WEB_STATUS[value] === status)!;
+    return { ...same, manufacturer: make, maxLoadKg: payloadKg, hazmatApproved: approvedForHazmat, status: stored };
+  }
+
+  private async describe(organization: OrganizationDocument, vehicles: VehicleDocument[]): Promise<VehicleDto[]> {
+    const isFleet = organization.organizationType === OrganizationTypes.FLEET_COMPANY;
+    const defects =
+      isFleet && vehicles.length
+        ? await this.defectModel
+            .find({ vehicle: { $in: vehicles.map(({ _id }) => _id) }, outcome: null })
+            .sort({ createdAt: 1 })
+            .populate('driver', 'fullName')
+            .lean<OpenDefect[]>()
+            .exec()
+        : [];
+    return vehicles.map((vehicle) => toVehicleDto(vehicle, organization, isFleet, defects));
   }
 
   /** Turns a unique-index error into a 409 that says which field is taken. */
@@ -63,35 +136,15 @@ export class VehiclesService {
     try {
       return await write();
     } catch (error) {
-      if (error instanceof mongo.MongoServerError && error.code === 11000) {
-        const field = error.keyPattern?.plate ? 'plate' : 'label';
-        throw new ConflictException(`Another vehicle already has this ${field}`);
-      }
-      throw error;
+      if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
+      throw error.keyPattern?.plate
+        ? conflict('org.vehicles.errors.plateTaken', 'Another vehicle already has this plate')
+        : conflict('org.vehicles.errors.duplicate', 'Another vehicle already has this label');
     }
   }
+}
 
-  private toResponse(vehicle: VehicleDocument): VehicleResponseDto {
-    return {
-      _id: vehicle._id.toString(),
-      label: vehicle.label,
-      plate: vehicle.plate,
-      manufacturer: vehicle.manufacturer,
-      model: vehicle.model,
-      year: vehicle.year,
-      status: vehicle.status,
-      speedLimitKmh: vehicle.speedLimitKmh,
-      type: vehicle.type,
-      calibration: vehicle.calibration && {
-        wheelCircumferenceM: vehicle.calibration.wheelCircumferenceM,
-        pulsesPerRevolution: vehicle.calibration.pulsesPerRevolution,
-        imuMounting: vehicle.calibration.imuMounting,
-      },
-      maxLoadKg: vehicle.maxLoadKg,
-      hazmatApproved: vehicle.hazmatApproved,
-      registrationExpiresOn: vehicle.registrationExpiresOn,
-      insuranceExpiresOn: vehicle.insuranceExpiresOn,
-      createdAt: vehicle.createdAt.toISOString(),
-    };
-  }
+function checkedLabel(label: string | null | undefined): string {
+  if (!label || label.length < 2) throw invalid('validation.required', 'The label has at least 2 characters');
+  return label;
 }

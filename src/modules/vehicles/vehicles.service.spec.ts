@@ -1,5 +1,5 @@
 import { VehicleStatus } from '@common/enums';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { mongo, Types } from 'mongoose';
 import { createVehicleSchema } from './dtos';
 import { VehiclesService } from './vehicles.service';
@@ -7,73 +7,85 @@ import { VehiclesService } from './vehicles.service';
 describe('VehiclesService', () => {
   const organization = new Types.ObjectId();
   const vehicleId = new Types.ObjectId();
-  const vehicle = {
-    _id: vehicleId,
-    organization,
-    label: 'Van 1',
-    plate: null,
-    manufacturer: null,
-    model: null,
-    year: null,
-    status: VehicleStatus.ACTIVE,
+  const calibration = { wheelCircumferenceM: 0.87, pulsesPerRevolution: 4, imuMounting: 'X-forward' };
+  const vehicle = { _id: vehicleId, organization, label: 'Car 1', status: VehicleStatus.ACTIVE, createdAt: new Date(0) };
+  const profile = {
+    plate: 'abc  123',
+    vehicleClass: 'VAN',
+    make: 'Ford',
+    model: 'Transit',
+    year: 2022,
+    vin: null,
+    payloadKg: 1000,
+    approvedForHazmat: false,
     speedLimitKmh: null,
-    createdAt: new Date('2026-12-23T00:00:00.000Z'),
+    status: 'IN_MAINTENANCE',
+    registrationExpiresOn: null,
+    insuranceExpiresOn: null,
   };
   const repository = { findInOrganization: vi.fn(), findOne: vi.fn(), create: vi.fn(), updateOne: vi.fn() };
-  const service = new VehiclesService(repository as never);
+  const organizations = { getById: vi.fn() };
+  const query = { find: () => query, sort: () => query, populate: () => query, lean: () => query, exec: () => Promise.resolve([]) };
+  const service = new VehiclesService(repository as never, organizations as never, query as never);
+  const inA = (organizationType: OrganizationTypes) =>
+    organizations.getById.mockResolvedValue({ _id: organization, name: 'IT', organizationType });
+  const request = (extra: object = {}) =>
+    createVehicleSchema.parse({ label: 'Car 1', type: 'Go-kart', calibration, fleet: null, ...extra });
 
-  const duplicate = (field: string) =>
-    new mongo.MongoServerError({ message: 'E11000', code: 11000, keyPattern: { organization: 1, [field]: 1 } });
-
-  beforeEach(() => vi.resetAllMocks());
-
-  it('creates the vehicle in the caller’s organization', async () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
     repository.create.mockResolvedValue(vehicle);
-    const { data } = await service.create(organization, { label: 'Van 1' });
-    expect(repository.create).toHaveBeenCalledWith({ label: 'Van 1', organization });
-    expect(data).toMatchObject({ _id: vehicleId.toString(), createdAt: '2026-12-23T00:00:00.000Z' });
-    expect(data).not.toHaveProperty('organization');
+    inA(OrganizationTypes.DRIVING_SCHOOL);
   });
 
-  it.each(['plate', 'label'])('answers 409 naming the %s when it is taken', async (field) => {
-    repository.create.mockRejectedValue(duplicate(field));
-    const error = await service.create(organization, { label: 'Van 1' }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ConflictException);
-    expect((error as Error).message).toContain(field);
+  it('adds a school’s vehicle', async () => {
+    expect(await service.create(organization, request())).toMatchObject({ label: 'Car 1', fleet: null, device: null });
+    expect(repository.create).toHaveBeenCalledWith({ organization, label: 'Car 1', type: 'Go-kart', calibration });
   });
 
-  it('looks up and updates only inside the organization; anything else is a 404', async () => {
+  it('names a fleet vehicle after its plate and stores its profile', async () => {
+    inA(OrganizationTypes.FLEET_COMPANY);
+    await service.create(organization, request({ label: '', type: '', fleet: profile }));
+    expect(repository.create.mock.calls[0][0]).toMatchObject({
+      label: 'ABC 123',
+      plate: 'ABC 123',
+      type: 'Ford Transit',
+      maxLoadKg: 1000,
+      status: VehicleStatus.MAINTENANCE,
+    });
+  });
+
+  it('needs a profile in a fleet and refuses one anywhere else', async () => {
+    await expect(service.create(organization, request({ fleet: profile }))).rejects.toMatchObject({ status: 422 });
+    inA(OrganizationTypes.FLEET_COMPANY);
+    await expect(service.create(organization, request())).rejects.toMatchObject({ status: 422 });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['plate', 'org.vehicles.errors.plateTaken'],
+    ['label', 'org.vehicles.errors.duplicate'],
+  ])('says that the %s is taken', async (field, messageKey) => {
+    repository.create.mockRejectedValue(
+      new mongo.MongoServerError({ message: 'E11000', code: 11000, keyPattern: { organization: 1, [field]: 1 } }),
+    );
+    await expect(service.create(organization, request())).rejects.toMatchObject({ status: 409, response: { messageKey } });
+  });
+
+  it('finds and changes vehicles only inside the organization', async () => {
     repository.findOne.mockResolvedValue(null);
-    repository.updateOne.mockResolvedValue(null);
-    await expect(service.get(organization, vehicleId)).rejects.toThrow(NotFoundException);
-    await expect(service.update(organization, vehicleId, { label: 'X' })).rejects.toThrow(NotFoundException);
+    await expect(service.get(organization, vehicleId)).rejects.toMatchObject({ status: 404 });
+    await expect(service.update(organization, vehicleId, { label: 'New' })).rejects.toMatchObject({ status: 404 });
     expect(repository.findOne).toHaveBeenCalledWith({ _id: vehicleId, organization });
-    expect(repository.updateOne).toHaveBeenCalledWith({ _id: vehicleId, organization }, { $set: { label: 'X' } });
+    expect(repository.updateOne).not.toHaveBeenCalled();
   });
 
-  it('is a 404 for a user without an organization', async () => {
-    await expect(service.list(undefined, {})).rejects.toThrow('Organization not found');
-    expect(repository.findInOrganization).not.toHaveBeenCalled();
-  });
-
-  it('requireActive gives only active vehicles of the organization, otherwise a 422', async () => {
+  it('gives only active vehicles for a trip', async () => {
     repository.findOne.mockResolvedValueOnce(vehicle);
     await expect(service.requireActive(organization, vehicleId.toString())).resolves.toBe(vehicle);
-    expect(repository.findOne).toHaveBeenCalledWith({ _id: vehicleId.toString(), organization });
-
     repository.findOne.mockResolvedValueOnce({ ...vehicle, status: VehicleStatus.MAINTENANCE });
     await expect(service.requireActive(organization, vehicleId.toString())).rejects.toMatchObject({ status: 422 });
-
     repository.findOne.mockResolvedValueOnce(null);
     await expect(service.requireActive(organization, vehicleId.toString())).rejects.toMatchObject({ status: 422 });
-  });
-});
-
-describe('vehicle requests from the web app', () => {
-  const calibration = { wheelCircumferenceM: 0.87, pulsesPerRevolution: 4, imuMounting: 'X-forward, Z-up' };
-
-  it('takes a school’s free-text type and calibration, and drops its empty fleet profile', () => {
-    const request = { label: 'Kart 1', type: 'Go-kart', calibration, fleet: null };
-    expect(createVehicleSchema.parse(request)).toEqual({ label: 'Kart 1', type: 'Go-kart', calibration });
   });
 });

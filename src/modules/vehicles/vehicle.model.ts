@@ -1,4 +1,4 @@
-import { VehicleStatus } from '@common/enums';
+import { VehicleClass, VehicleStatus } from '@common/enums';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
@@ -48,12 +48,19 @@ export class Vehicle {
   status: VehicleStatus;
 
   // Used instead of the organization's speed limit on this vehicle's trips; null = use the organization's
-  @Prop({ type: Number, default: null, min: 5, max: 120 })
+  @Prop({ type: Number, default: null, min: 5, max: 160 })
   speedLimitKmh: number | null;
 
   // Free text, e.g. "Go-kart"; fleets use the VehicleType values
   @Prop({ type: String, default: null })
   type: string | null;
+
+  // Fleets: what kind of vehicle it is, in the web app's words
+  @Prop({ type: String, enum: VehicleClass, default: null })
+  vehicleClass: VehicleClass | null;
+
+  @Prop({ type: String, default: null })
+  vin: string | null;
 
   // null = never entered
   @Prop({ type: VehicleCalibrationSchema, default: null })

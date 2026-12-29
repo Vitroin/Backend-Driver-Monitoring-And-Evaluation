@@ -1,5 +1,5 @@
 import { AllowedRoles, CurrentUser } from '@common';
-import { Permission } from '@common/enums';
+import { Permission, UserRole } from '@common/enums';
 import { DRIVER_LIST_VIEWERS, PermissionsGuard, RequiredPermissions } from '@modules/access';
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
@@ -13,43 +13,37 @@ import {
   type UpdateVehicleDto,
   type VehiclesQueryDto,
 } from './dtos';
-import { VehiclesWebService } from './vehicles-web.service';
 import { VehiclesService } from './vehicles.service';
 
 // The organization's vehicles (driving schools and fleets). All their staff can read them, to pick one for a
-// trip, in the web app's shape without { message, data }; changing them needs VEHICLES_MANAGE. Insurers and drivers get a 404.
+// trip, in the web app's shape without { message, data }; changing them needs VEHICLES_MANAGE. Insurers get a 404.
 @ApiBearerAuth()
 @ApiResponse({ status: 401, description: 'Not logged in' })
 @UseGuards(PermissionsGuard)
 @AllowedRoles(DRIVER_LIST_VIEWERS)
 @Controller('vehicles')
 export class VehiclesController {
-  constructor(
-    private readonly vehiclesService: VehiclesService,
-    private readonly vehiclesWebService: VehiclesWebService,
-  ) {}
+  constructor(private readonly vehiclesService: VehiclesService) {}
 
   @ApiOperation({ summary: "The organization's vehicles, by label" })
+  @AllowedRoles([...DRIVER_LIST_VIEWERS, UserRole.DRIVER]) // fleet drivers pick one when they declare a trip
   @Get()
-  async list(
+  list(
     @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
     @Query({ schema: vehiclesQuerySchema }) query: VehiclesQueryDto,
   ) {
-    const { data } = await this.vehiclesService.list(organizationId, query);
-    return this.vehiclesWebService.describe(organizationId, data);
+    return this.vehiclesService.list(organizationId, query);
   }
 
   @ApiOperation({ summary: 'One vehicle' })
   @ApiParam({ name: 'vehicleId', type: String, example: '6ad24e609609bf3649c97cdf' })
   @ApiResponse({ status: 404, description: 'No such vehicle in your organization' })
   @Get(':vehicleId')
-  async get(
+  get(
     @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
     @Param('vehicleId', ParseObjectIdPipe) vehicleId: Types.ObjectId,
   ) {
-    const { data } = await this.vehiclesService.get(organizationId, vehicleId);
-    const [vehicle] = await this.vehiclesWebService.describe(organizationId, [data]);
-    return vehicle;
+    return this.vehiclesService.get(organizationId, vehicleId);
   }
 
   @ApiOperation({ summary: 'Add a vehicle' })
@@ -57,13 +51,11 @@ export class VehiclesController {
   @ApiResponse({ status: 409, description: 'Another vehicle already has this label or plate' })
   @RequiredPermissions([Permission.VEHICLES_MANAGE])
   @Post()
-  async create(
+  create(
     @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
     @Body({ schema: createVehicleSchema }) dto: CreateVehicleDto,
   ) {
-    const { data } = await this.vehiclesService.create(organizationId, dto);
-    const [vehicle] = await this.vehiclesWebService.describe(organizationId, [data]);
-    return vehicle;
+    return this.vehiclesService.create(organizationId, dto);
   }
 
   @ApiOperation({
@@ -76,13 +68,11 @@ export class VehiclesController {
   @ApiResponse({ status: 409, description: 'Another vehicle already has this label or plate' })
   @RequiredPermissions([Permission.VEHICLES_MANAGE])
   @Patch(':vehicleId')
-  async update(
+  update(
     @CurrentUser('organization') organizationId: Types.ObjectId | undefined,
     @Param('vehicleId', ParseObjectIdPipe) vehicleId: Types.ObjectId,
     @Body({ schema: updateVehicleSchema }) dto: UpdateVehicleDto,
   ) {
-    const { data } = await this.vehiclesService.update(organizationId, vehicleId, dto);
-    const [vehicle] = await this.vehiclesWebService.describe(organizationId, [data]);
-    return vehicle;
+    return this.vehiclesService.update(organizationId, vehicleId, dto);
   }
 }

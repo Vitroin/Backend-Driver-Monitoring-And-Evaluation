@@ -3,10 +3,14 @@ import { UsersRepository } from './users.repository';
 import { UsersFactory } from './users.factory';
 import { Types } from 'mongoose';
 import type { User, UserDocument } from './user.model';
+import type { UpdateProfileDto } from './dto/update-profile.dto';
+import type { ProfileResponseDto } from './response/profile.response';
 import { CreateUserDto } from './dto/create-user.dto';
 import { Permission, UserRole, UserStatus } from '@common/enums';
 import type { DataResponseDto, MessageResponseDto } from '@common';
+import { effectivePermissions } from '@modules/access/permissions/permissions';
 import type { FullNameResponseDto } from './response/full-name.response';
+import type { UserListItemDto } from './response/user-list.response';
 
 @Injectable()
 export class UsersService {
@@ -16,23 +20,28 @@ export class UsersService {
   ) {}
 
   //ToDo Pagination
-  async findAllUsers(role?: UserRole) {
-    const filter = role ? { role } : {};
-
-    const users = await this.usersRepository.find(filter, {
-      fullName: 1,
-      email: 1,
-      username: 1,
-      status: 1,
-      organization: 1,
-      role: 1,
-      createdAt: 1,
-    });
-
+  async findAllUsers(role?: UserRole): Promise<DataResponseDto<UserListItemDto[]>> {
+    const users = await this.usersRepository.findWithOrganization(role ? { role } : {});
     return {
-      success: true,
       message: 'Users retrieved successfully',
-      data: users,
+      data: users.map((user) => ({
+        id: user.id as string,
+        username: user.username,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        permissions: effectivePermissions(user), // an owner's come from their role
+        organization: user.organization
+          ? {
+              id: user.organization._id.toString(),
+              name: user.organization.name,
+              type: user.organization.organizationType,
+            }
+          : null,
+        language: user.language,
+        createdAt: (user.get('createdAt') as Date).toISOString(),
+      })),
     };
   }
 
@@ -40,6 +49,26 @@ export class UsersService {
     const user = await this.usersRepository.updateById(id, { fullName });
     if (!user) throw new NotFoundException('User not found');
     return { message: 'Full name updated successfully', data: { fullName: user.fullName } };
+  }
+
+  /** Only the fields that were sent change. */
+  async updateProfile(id: string, { name, language }: UpdateProfileDto): Promise<ProfileResponseDto> {
+    const user = await this.usersRepository.updateById(id, {
+      $set: { ...(name && { fullName: name }), ...(language && { language }) },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    const organization = await this.usersRepository.findOrganizationOf(id);
+    return {
+      _id: user.id as string,
+      name: user.fullName,
+      email: user.email,
+      role: user.role,
+      organization: organization && { _id: organization.id, name: organization.name, type: organization.type },
+      permissions: effectivePermissions(user),
+      language: user.language,
+      status: user.status,
+      createdAt: (user.get('createdAt') as Date).toISOString(),
+    };
   }
 
   /** Records a deletion request. Repeating it keeps the first request's date. */
@@ -141,6 +170,15 @@ export class UsersService {
   /** Replaces a user's stored permissions. They apply on the user's next request (the guard reloads the user). */
   setPermissions(id: Types.ObjectId, permissions: Permission[]) {
     return this.usersRepository.updateById(id.toString(), { $set: { permissions } });
+  }
+
+  findByIds(ids: Types.ObjectId[]) {
+    return this.usersRepository.find({ _id: { $in: ids } }, { fullName: 1, email: 1, status: 1 });
+  }
+
+  /** How many users of each role every organization has. */
+  countByOrganizationAndRole() {
+    return this.usersRepository.countByOrganizationAndRole();
   }
 
   /** Changes a user's role. Stored permissions are cleared, because they belonged to the old role. */

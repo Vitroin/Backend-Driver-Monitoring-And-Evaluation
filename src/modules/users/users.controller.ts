@@ -1,11 +1,14 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
-import { AllowedRoles, BaseResponseSchema, CurrentUser, Public } from '@common';
+import { AllowedRoles, BaseResponseSchema, CurrentUser } from '@common';
 import type { DataResponseDto, MessageResponseDto } from '@common';
 import { objectIdSchema } from '@common/types';
 import { UsersService } from './users.service';
 import { updateFullNameSchema, type UpdateFullNameDto } from './dto/update-full-name.dto';
+import { updateProfileSchema, type UpdateProfileDto } from './dto/update-profile.dto';
+import { profileResponseSchema, type ProfileResponseDto } from './response/profile.response';
 import { fullNameResponseSchema, type FullNameResponseDto } from './response/full-name.response';
+import { userListItemSchema } from './response/user-list.response';
 import { UserRole } from '@common/enums';
 
 // Every route here acts on the logged in user's own account, whatever their role
@@ -26,6 +29,16 @@ export class UsersController {
     @Body({ schema: updateFullNameSchema }) { fullName }: UpdateFullNameDto,
   ): Promise<DataResponseDto<FullNameResponseDto>> {
     return this.usersService.updateFullName(userId, fullName);
+  }
+
+  @ApiOperation({ summary: 'Change the logged in user name or language' })
+  @ApiResponse({ status: 200, standardSchema: profileResponseSchema })
+  @Patch('me')
+  updateProfile(
+    @CurrentUser('id') userId: string,
+    @Body({ schema: updateProfileSchema }) dto: UpdateProfileDto,
+  ): Promise<ProfileResponseDto> {
+    return this.usersService.updateProfile(userId, dto);
   }
 
   //Todo A chain of events that happen that lets when the user is deleted, his data is deleted from the system to other users dynamically.
@@ -54,6 +67,8 @@ export class UsersController {
     return this.usersService.showEnrolledOrganizations(userId);
   }
 
+  @ApiOperation({ summary: 'List every account with its organization, newest first' })
+  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(userListItemSchema.array()) })
   @AllowedRoles([UserRole.SUPER_ADMIN])
   @Get('/getAllUsers')
   @ApiQuery({

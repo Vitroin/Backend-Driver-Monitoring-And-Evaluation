@@ -2,7 +2,7 @@ import { UserRole } from '@common/enums';
 import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
 import { User } from '@modules/users/user.model';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { SchemaTypes, Types } from 'mongoose';
+import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 @Schema({ _id: false })
 export class OrganizationSettings {
@@ -38,6 +38,7 @@ export class Organization {
   organizationEmployees?: User[];
 }
 
+export type OrganizationDocument = HydratedDocument<Organization>;
 export const OrganizationSchema = SchemaFactory.createForClass(Organization);
 
 // Two organizations of the same type can't have the same name, ignoring case ("Cairo School" = "cairo school")

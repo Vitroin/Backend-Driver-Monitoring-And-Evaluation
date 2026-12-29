@@ -162,7 +162,7 @@ export class UsersService {
   findEmployees(organizationId: Types.ObjectId, role: UserRole) {
     return this.usersRepository.find(
       { organization: organizationId, role },
-      { fullName: 1, username: 1, email: 1, status: 1, permissions: 1, createdAt: 1 },
+      { fullName: 1, email: 1, role: 1, status: 1, permissions: 1, createdAt: 1 },
       { sort: { fullName: 1 } },
     );
   }
@@ -190,8 +190,12 @@ export class UsersService {
     return this.usersRepository.findOne({ _id: driverId, organization: organizationId, role: UserRole.DRIVER });
   }
 
-  /** Changes a driver's license date or hazardous goods qualification; null if there is no such driver. */
-  updateDriver(driverId: string, organizationId: string, fields: { licenseExpiresOn?: string | null; hazmatQualified?: boolean }) {
+  /** Changes a driver's name, license date or hazardous goods qualification; null if there is no such driver. */
+  updateDriver(
+    driverId: string,
+    organizationId: string,
+    fields: { fullName?: string; licenseExpiresOn?: string | null; hazmatQualified?: boolean },
+  ) {
     return this.usersRepository.updateOne(
       { _id: driverId, organization: organizationId, role: UserRole.DRIVER },
       { $set: fields },

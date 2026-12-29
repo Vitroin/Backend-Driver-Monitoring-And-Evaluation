@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { objectIdSchema } from '@common/types';
-import { Permission, UserStatus } from '@common/enums';
+import { Permission, UserRole, UserStatus } from '@common/enums';
 import { OrganizationTypes } from '../organizations.enum';
 
 export const organizationResponseSchema = z.object({
@@ -40,10 +40,11 @@ export const createdOrganizationResponseSchema = z.object({
 export const employeeResponseSchema = z.object({
   _id: objectIdSchema.meta({ example: '665f1c2e8b3e4a1d2c9f0a13' }),
   name: z.string().meta({ example: 'Omar Hassan' }),
-  username: z.string().meta({ example: 'omar.hassan' }),
   email: z.email().meta({ example: 'omar@example.com' }),
   status: z.enum(UserStatus).meta({ description: 'waiting_for_activation = invited but never activated' }),
+  role: z.enum(UserRole),
   permissions: z.array(z.enum(Permission)),
+  hasDriverRecord: z.boolean(),
   createdAt: z.iso.datetime().meta({ example: '2026-10-22T09:30:00.000Z' }),
 });
 export type EmployeeResponseDto = z.infer<typeof employeeResponseSchema>;

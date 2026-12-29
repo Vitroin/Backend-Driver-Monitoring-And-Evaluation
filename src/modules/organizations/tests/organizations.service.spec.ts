@@ -28,12 +28,11 @@ describe('OrganizationsService', () => {
   });
 
   it('shows members the profile of their organization', async () => {
-    const { data } = await service.getProfile(organization._id);
-    expect(data).toEqual({
-      _id: organization._id,
+    expect(await service.getProfile(organization._id)).toEqual({
+      _id: organization._id.toString(),
       name: 'Nile Swift',
       type: OrganizationTypes.FLEET_COMPANY,
-      settings: organization.settings,
+      settings: { ...organization.settings, fleet: null, assessment: null },
     });
   });
 
@@ -46,11 +45,11 @@ describe('OrganizationsService', () => {
 
     it('changes the two settings and nothing else', async () => {
       repository.updateById.mockResolvedValue({ ...organization, settings });
-      const { data } = await service.updateSettings(organization._id, settings);
+      const saved = await service.updateSettings(organization._id, settings);
       expect(repository.updateById).toHaveBeenCalledWith(organization._id.toString(), {
         $set: { 'settings.passThreshold': 80, 'settings.speedLimitKmh': 60 },
       });
-      expect(data.settings).toEqual(settings);
+      expect(saved.settings).toMatchObject(settings);
     });
 
     it('is a 404 for an unknown organization', async () => {
@@ -65,7 +64,7 @@ describe('OrganizationsService', () => {
       {
         _id: new Types.ObjectId(),
         fullName: 'Laila',
-        username: 'laila-a1b2c',
+        role: UserRole.FLEET_ANALYST,
         email: 'laila@example.com',
         status: UserStatus.ACTIVE,
         permissions: [],
@@ -73,9 +72,9 @@ describe('OrganizationsService', () => {
         get: () => createdAt,
       },
     ]);
-    const { data } = await service.listEmployees(organization._id);
+    const employees = await service.listEmployees(organization._id);
     expect(users.findEmployees).toHaveBeenCalledWith(organization._id, UserRole.FLEET_ANALYST);
-    expect(data[0]).toMatchObject({ name: 'Laila', createdAt });
-    expect(JSON.stringify(data)).not.toContain('secret-hash');
+    expect(employees[0]).toMatchObject({ name: 'Laila', role: UserRole.FLEET_ANALYST, createdAt: createdAt.toISOString() });
+    expect(JSON.stringify(employees)).not.toContain('secret-hash');
   });
 });

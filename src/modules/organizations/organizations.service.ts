@@ -1,4 +1,4 @@
-import { UserRole, UserStatus } from '@common/enums';
+import { Permission, UserRole, UserStatus } from '@common/enums';
 import { AuthService } from '@modules/auth/auth.service';
 import type { UserDocument } from '@modules/users/user.model';
 import { UsersService } from '@modules/users/users.service';
@@ -15,15 +15,18 @@ import {
   ChangeOwnerDto,
   CreateOrganizationDto,
   InviteEmployeeDto,
+  InviteOwnEmployeeDto,
   RegisterOrganizationDto,
+  UpdateEmployeeDto,
   UpdateEmployeePermissionsDto,
   UpdateSettingsDto,
 } from './dtos';
-import type { Organization } from './organization.model';
+import type { Organization, OrganizationSettings } from './organization.model';
+import type { EmployeeResponseDto } from './response';
 import type { OrganizationSummaryDto } from './response/organization-summary.response';
 import { OrganizationsFactory } from './organizations.factory';
 import { OrganizationsRepository } from './organizations.repository';
-import { EMPLOYEE_ROLES, OWNER_ROLES } from './organizations.enum';
+import { EMPLOYEE_ROLES, type OrganizationTypes, OWNER_ROLES } from './organizations.enum';
 import { effectivePermissions, normalizePermissions } from '@modules/access';
 import { requireOrganization } from './require-organization';
 
@@ -119,12 +122,7 @@ export class OrganizationsService {
         _id: _id.toString(),
         name,
         type: organizationType,
-        settings: {
-          passThreshold: settings.passThreshold,
-          speedLimitKmh: settings.speedLimitKmh,
-          fleet: null,
-          assessment: null,
-        },
+        settings: toSettings(settings),
         owner: owner
           ? { _id: owner.id as string, name: owner.fullName, email: owner.email, status: owner.status }
           : null,
@@ -138,10 +136,7 @@ export class OrganizationsService {
   // id is the logged-in user's organization; the super admin has none, so it can be missing
   async getProfile(id: Types.ObjectId | undefined) {
     const org = await this.getById(requireOrganization(id).toString());
-    return {
-      message: 'Organization',
-      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
-    };
+    return toProfile(org);
   }
 
   async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {
@@ -149,10 +144,7 @@ export class OrganizationsService {
       $set: { 'settings.passThreshold': passThreshold, 'settings.speedLimitKmh': speedLimitKmh },
     });
     if (!org) throw new NotFoundException('Organization not found');
-    return {
-      message: 'Settings updated',
-      data: { _id: org._id, name: org.name, type: org.organizationType, settings: org.settings },
-    };
+    return toProfile(org);
   }
 
   /** The organization's employees (instructors / analysts), by name. id is the logged-in user's organization. */
@@ -160,18 +152,46 @@ export class OrganizationsService {
     const org = await this.getById(requireOrganization(id).toString());
 
     const employees = await this.usersService.findEmployees(org._id, EMPLOYEE_ROLES[org.organizationType]);
-    return {
-      message: 'Employees',
-      data: employees.map((employee) => ({
-        _id: employee._id,
-        name: employee.fullName,
-        username: employee.username,
-        email: employee.email,
-        status: employee.status,
-        permissions: employee.permissions,
-        createdAt: employee.get('createdAt') as Date,
-      })),
-    };
+    return employees.map(toEmployee);
+  }
+
+  /** Invites someone to work for the editor's organization, with permissions the editor holds themselves. */
+  async inviteOwnEmployee(editor: UserDocument, { name, email, role, permissions }: InviteOwnEmployeeDto) {
+    const org = await this.getById(requireOrganization(editor.organization).toString());
+    requireEmployeeRole(role, org.organizationType);
+    const granted = normalizePermissions(permissions, org.organizationType);
+    requireHeld(editor, granted);
+    const employee = await this.authService.inviteUser({
+      fullName: name,
+      email,
+      role,
+      permissions: granted,
+      organization: org._id.toString(),
+    });
+    return toEmployee(employee);
+  }
+
+  /** Changes an employee's name, permissions or access; only the fields that were sent. All or nothing. */
+  async updateEmployee(editor: UserDocument, employeeId: Types.ObjectId, dto: UpdateEmployeeDto) {
+    if (editor._id.equals(employeeId)) throw new ForbiddenException('You cannot change your own account here');
+    const { org, employee } = await this.findOwnEmployee(editor, employeeId);
+    const { name, role, permissions, status } = dto;
+    if (role) requireEmployeeRole(role, org.organizationType);
+    // Someone with more authority than the editor can't be changed by them
+    requireHeld(editor, employee.permissions);
+    if (status && employee.status === UserStatus.WAITING_FOR_ACTIVATION) {
+      throw new UnprocessableEntityException('This employee has not activated their account yet');
+    }
+
+    await this.transactions.run(async () => {
+      if (name) await this.usersService.updateFullName(employee.id as string, name);
+      if (permissions) await this.updateEmployeePermissions(editor, employeeId, { permissions });
+      if (status && status !== employee.status) {
+        if (status === UserStatus.INACTIVE) await this.authService.deactivateUser(employee.id as string, editor.id as string);
+        else await this.authService.reactivateUser(employee.id as string);
+      }
+    });
+    return toEmployee((await this.findOwnEmployee(editor, employeeId)).employee);
   }
 
   /** Creates invites an employee into the organization */
@@ -313,5 +333,44 @@ export class OrganizationsService {
     );
     if (!employee) throw new NotFoundException('Employee not found in this organization');
     return { org, employee };
+  }
+}
+
+const toSettings = ({ passThreshold, speedLimitKmh }: OrganizationSettings) => ({
+  passThreshold,
+  speedLimitKmh,
+  // Not built in this API yet
+  fleet: null,
+  assessment: null,
+});
+
+/** The web app's OrganizationProfileDto. */
+const toProfile = ({ _id, name, organizationType, settings }: HydratedDocument<Organization>) => ({
+  _id: _id.toString(),
+  name,
+  type: organizationType,
+  settings: toSettings(settings),
+});
+
+/** The web app's EmployeeDto. */
+const toEmployee = (employee: UserDocument): EmployeeResponseDto => ({
+  _id: employee._id.toString(),
+  name: employee.fullName,
+  email: employee.email,
+  role: employee.role,
+  permissions: employee.permissions,
+  status: employee.status,
+  hasDriverRecord: false, // an account here is either an employee or a driver
+  createdAt: (employee.get('createdAt') as Date).toISOString(),
+});
+
+function requireEmployeeRole(role: UserRole, type: OrganizationTypes) {
+  if (role !== EMPLOYEE_ROLES[type]) throw new UnprocessableEntityException('This organization has no such role');
+}
+
+function requireHeld(editor: UserDocument, permissions: Permission[]) {
+  const held = effectivePermissions(editor);
+  if (!permissions.every((permission) => held.includes(permission))) {
+    throw new ForbiddenException('Beyond your own permissions');
   }
 }

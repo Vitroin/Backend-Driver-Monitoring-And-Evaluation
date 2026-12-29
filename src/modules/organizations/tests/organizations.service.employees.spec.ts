@@ -7,10 +7,11 @@ import { OrganizationsService } from '../organizations.service';
 
 describe('OrganizationsService: employees and invitations', () => {
   const organizationsRepository = { findById: vi.fn(), findOne: vi.fn() };
-  const usersService = { findOne: vi.fn(), findDriverInOrganization: vi.fn(), setPermissions: vi.fn() };
-  const authService = { resendInvitation: vi.fn(), inviteUser: vi.fn() };
+  const usersService = { updateFullName: vi.fn(), findOne: vi.fn(), findDriverInOrganization: vi.fn(), setPermissions: vi.fn() };
+  const authService = { resendInvitation: vi.fn(), inviteUser: vi.fn(), deactivateUser: vi.fn(), reactivateUser: vi.fn() };
+  const transactions = { run: (work: () => unknown) => work() };
   const service = new OrganizationsService(
-    organizationsRepository as never, {} as never, usersService as never, {} as never, authService as never,
+    organizationsRepository as never, {} as never, usersService as never, transactions as never, authService as never,
   );
 
   const orgId = new Types.ObjectId();
@@ -51,6 +52,57 @@ describe('OrganizationsService: employees and invitations', () => {
       const inviter = { _id: new Types.ObjectId(), role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.TRIPS_VIEW] };
       await expect(service.inviteEmployee(orgId.toString(), inviter as never, dto)).rejects.toThrow(ForbiddenException);
       expect(authService.inviteUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('inviteOwnEmployee', () => {
+    const dto = { name: 'Omar Hassan', email: 'omar@example.com', role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.TRIPS_MANAGE] };
+
+    it('invites into the editor’s organization and answers with the employee', async () => {
+      authService.inviteUser.mockResolvedValue({
+        _id: new Types.ObjectId(), fullName: dto.name, email: dto.email, role: dto.role, permissions: [],
+        status: UserStatus.WAITING_FOR_ACTIVATION, get: () => new Date(0),
+      });
+      const employee = await service.inviteOwnEmployee(owner as never, dto);
+      expect(authService.inviteUser).toHaveBeenCalledWith({
+        fullName: dto.name, email: dto.email, role: dto.role, organization: orgId.toString(),
+        permissions: [Permission.TRIPS_MANAGE, Permission.TRIPS_VIEW],
+      });
+      expect(employee).toMatchObject({ name: dto.name, status: UserStatus.WAITING_FOR_ACTIVATION, hasDriverRecord: false });
+    });
+
+    it('refuses another role, and permissions the editor does not hold', async () => {
+      const editor = { ...owner, role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.EMPLOYEES_MANAGE] };
+      await expect(service.inviteOwnEmployee(owner as never, { ...dto, role: UserRole.SUPER_ADMIN })).rejects.toMatchObject({ status: 422 });
+      await expect(service.inviteOwnEmployee(editor as never, dto)).rejects.toThrow(ForbiddenException);
+      expect(authService.inviteUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateEmployee', () => {
+    const stored = (permissions: Permission[], status = UserStatus.ACTIVE) => {
+      const _id = new Types.ObjectId();
+      return { _id, id: _id.toString(), permissions, status, get: () => new Date(0) };
+    };
+
+    it('changes the name and takes access away', async () => {
+      const emp = stored([]);
+      usersService.findOne.mockResolvedValue(emp);
+      await service.updateEmployee({ ...owner, id: 'owner' } as never, emp._id, { name: 'Omar Ali', status: UserStatus.INACTIVE });
+      expect(usersService.updateFullName).toHaveBeenCalledWith(emp.id, 'Omar Ali');
+      expect(authService.deactivateUser).toHaveBeenCalledWith(emp.id, 'owner');
+      expect(usersService.setPermissions).not.toHaveBeenCalled();
+    });
+
+    it('refuses your own account, someone with more authority, and a status before activation', async () => {
+      const editor = { ...owner, role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.EMPLOYEES_MANAGE] };
+      const status = UserStatus.INACTIVE as const;
+      await expect(service.updateEmployee(owner as never, owner._id, { status })).rejects.toThrow(ForbiddenException);
+      usersService.findOne.mockResolvedValue(stored([Permission.SETTINGS_MANAGE]));
+      await expect(service.updateEmployee(editor as never, new Types.ObjectId(), { status })).rejects.toThrow(ForbiddenException);
+      usersService.findOne.mockResolvedValue(stored([], UserStatus.WAITING_FOR_ACTIVATION));
+      await expect(service.updateEmployee(owner as never, new Types.ObjectId(), { status })).rejects.toMatchObject({ status: 422 });
+      expect(authService.deactivateUser).not.toHaveBeenCalled();
     });
   });
 

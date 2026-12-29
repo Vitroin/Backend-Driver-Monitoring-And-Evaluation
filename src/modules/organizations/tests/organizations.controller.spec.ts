@@ -34,6 +34,8 @@ describe('OrganizationsController', () => {
 
   it.each([
     ['listEmployees', Permission.EMPLOYEES_MANAGE],
+    ['inviteOwnEmployee', Permission.EMPLOYEES_MANAGE],
+    ['updateEmployee', Permission.EMPLOYEES_MANAGE],
     ['updateEmployeePermissions', Permission.EMPLOYEES_MANAGE],
     ['resendEmployeeInvitation', Permission.EMPLOYEES_MANAGE],
     ['updateSettings', Permission.SETTINGS_MANAGE],

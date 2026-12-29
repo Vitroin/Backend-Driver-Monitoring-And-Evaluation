@@ -21,6 +21,10 @@ import {
   CreateOrganizationSchema,
   type InviteEmployeeDto,
   InviteEmployeeSchema,
+  inviteOwnEmployeeSchema,
+  type InviteOwnEmployeeDto,
+  updateEmployeeSchema,
+  type UpdateEmployeeDto,
   type UpdateEmployeePermissionsDto,
   registerOrganizationSchema,
   type RegisterOrganizationDto,
@@ -157,12 +161,45 @@ export class OrganizationsController {
     description:
       'Instructors (driving school) or analysts (fleet, insurance), by name, with their status and permissions. The owner and drivers are not included. Deactivated and not-yet-activated employees are included.',
   })
-  @ApiResponse({ status: 200, standardSchema: BaseResponseSchema(employeeResponseSchema.array()) })
+  @ApiResponse({ status: 200, standardSchema: employeeResponseSchema.array() })
   @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE' })
   @ApiResponse({ status: 404, description: 'The logged-in user has no organization' })
   @Get('me/employees')
   listEmployees(@CurrentUser('organization') organizationId: Types.ObjectId | undefined) {
     return this.organizationsService.listEmployees(organizationId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @ApiOperation({ summary: "Invite an employee into the logged-in user's organization; they are emailed a setup link" })
+  @ApiResponse({ status: 201, standardSchema: employeeResponseSchema })
+  @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE, or grants a permission you do not hold' })
+  @ApiResponse({ status: 409, description: 'Email already exists' })
+  @Post('me/employees')
+  inviteOwnEmployee(
+    @CurrentUser() editor: UserDocument,
+    @Body({ schema: inviteOwnEmployeeSchema }) dto: InviteOwnEmployeeDto,
+  ) {
+    return this.organizationsService.inviteOwnEmployee(editor, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @ApiOperation({ summary: "Change an employee's name, permissions or access" })
+  @ApiParam({ name: 'employeeId', type: String, example: '665f1c2e8b3e4a1d2c9f0a13' })
+  @ApiResponse({ status: 200, standardSchema: employeeResponseSchema })
+  @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE, goes beyond your own permissions, or edits yourself' })
+  @ApiResponse({ status: 404, description: 'No such employee in your organization' })
+  @ApiResponse({ status: 422, description: 'The employee has not activated their account yet' })
+  @Patch('me/employees/:employeeId')
+  updateEmployee(
+    @CurrentUser() editor: UserDocument,
+    @Param('employeeId', ParseObjectIdPipe) employeeId: Types.ObjectId,
+    @Body({ schema: updateEmployeeSchema }) dto: UpdateEmployeeDto,
+  ) {
+    return this.organizationsService.updateEmployee(editor, employeeId, dto);
   }
 
   @ApiBearerAuth()

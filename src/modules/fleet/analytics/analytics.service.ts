@@ -119,7 +119,8 @@ export class AnalyticsService {
     const match = scopeMatch(await this.accessService.resolveManagerScope(viewer, managerId));
     const [trips, last, vehicles, { settings }] = await Promise.all([
       this.repository.findDriven(match, daysAgo(PERIOD_DAYS)),
-      this.repository.lastTrips(match),
+      // Of any driver: a vehicle isn't idle because someone else's driver uses it
+      this.repository.lastTrips({ organization: requireOrganization(viewer.organization) }),
       this.vehiclesService.list(viewer.organization),
       this.organizationsService.getById(requireOrganization(viewer.organization).toString()),
     ]);

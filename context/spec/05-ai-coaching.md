@@ -14,11 +14,10 @@ Show a driver advice based on their own driving, in the app and in the PDF.
   recommendations available".
 - The real logic exists outside both repos, in `../rule-based model`. It accepts this API's
   `DriverReportData` (`modules/reports/pdf/driver-report-data.ts`) directly.
-- 🐞 `GET /fast-api/health-check` always fails: this API sends `GET`, FastAPI only accepts `POST`.
 
 ## Scope
 
-- [ ] Fix the health-check method (proposal: FastAPI changes to `GET`)
+- [x] Fix the health-check method (this API now sends `POST`)
 - [ ] Send the driver's report data to FastAPI and validate the answer with Zod
 - [ ] Let staff read the coaching of a driver in their scope
 - [ ] Use the recommendations in the PDF

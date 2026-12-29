@@ -25,7 +25,7 @@ The resume point. Read this first, update it last
 | [04 Event video clips](spec/04-event-video-clips.md) | Not started | |
 | [05 AI coaching](spec/05-ai-coaching.md) | Partial | Proxy exists; FastAPI returns placeholders |
 | [06 Security hardening](spec/06-security-hardening.md) | Partial | |
-| [07 Test suite and CI](spec/07-test-suite-and-ci.md) | Partial | All tests pass; CI and the e2e test are left |
+| [07 Test suite and CI](spec/07-test-suite-and-ci.md) | Partial | All tests pass; CI is left |
 | [12 Frontend contract alignment](spec/12-frontend-contract-alignment.md) | Not started | The web app still runs on its mock |
 
 ## Verified baseline
@@ -34,17 +34,15 @@ Measured 2026-12-29. A new failure against this is yours to fix.
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | **63 files, 433 tests, all passed** |
+| `npx vitest run` | **66 files, 452 tests, all passed** |
 | `npx tsc --noEmit --incremental false` | No errors |
 | `npx oxlint src/ test/` | Has pre-existing warnings (unused imports, empty files); compare before and after your change |
 | `npx nest build` | Succeeds |
-| `bun run test:e2e` | Not run |
+| `bun run test:e2e` | 2 tests, all passed (needs MongoDB and Redis) |
 
 ## Known bugs
 
-- **`GET /fast-api/health-check` can never succeed.** `FastApiService` sends `GET`, but FastAPI declares
-  `/health/health-check` as `POST` and answers 405 (confirmed 2026-12-28 on the FastAPI side). The service
-  then throws, which Nest returns as a 500. Fix one side: see [spec 05](spec/05-ai-coaching.md).
+None open. The missing features are in the [specs](spec/README.md).
 
 ## Decisions on record
 
@@ -58,6 +56,20 @@ Taken from the README and code; the reasons are there.
 - The AI service is a separate FastAPI app called over HTTP with a shared token.
 
 ## Session notes
+
+### 2026-12-29 (continued): full backend test
+
+On a throwaway database, with FastAPI running and email blocked.
+
+- Every route as every role, with missing, wrong and unknown input: 3,744 requests, no 5xx.
+- Another organization's ids on every route that takes one: 882 requests, none let through.
+- Sign-up, sessions, password guessing, a ride over the socket (out of order, repeated and missing batches), event review
+  and re-scoring, the insurance application and claims, the PDF report.
+- **Fixed:** a ride stayed `processing` forever when FastAPI was down for longer than the 10 tries (about 40 minutes), even
+  after a restart. Such rides are now queued again every 10 minutes.
+- 30,000 trips and 200 trainees: `GET /drivers` takes 0.5 s and `GET /trips` 0.1 s. 50 requests at once took 3.2 s.
+
+**Not tested:** trips recorded by the unit in the car, evidence uploads to Cloudinary, two API servers at once.
 
 ### 2026-12-29 (continued): independent drivers
 

@@ -921,7 +921,7 @@ These routes are open to any logged-in user, with the visibility rules from [3.3
 | --- | --- | --- | --- |
 | GET | `/reports/downloadReport?language=en\|ar` | `driver` | The driver's performance report as a PDF (shown inline). Its per-type incident table comes from the same query as `/incidents/overview`. |
 | GET | `/reports/drivers/:driverId?language=en\|ar` | `trips_view`, or the driver | The same report for a driver in your scope, or `me` |
-| GET | `/fast-api/health-check` | Public | Checks that the FastAPI service is up (calls FastAPI `GET /health/health-check`) |
+| GET | `/fast-api/health-check` | Public | Checks that the FastAPI service is up (calls FastAPI `POST /health/health-check`) |
 | GET | `/fast-api/coachingTips` | `driver` | Proxied from FastAPI `/coach/coachingTips` |
 | GET | `/fast-api/whatWentWell` | `driver` | Proxied from `/coach/whatWentWell` |
 | GET | `/fast-api/whatToImprove` | `driver` | Proxied from `/coach/whatToImprove` |

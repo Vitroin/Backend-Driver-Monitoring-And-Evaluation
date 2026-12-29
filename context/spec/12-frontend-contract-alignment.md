@@ -24,9 +24,12 @@ These pages still fail:
 |---|---|
 | Every organization: removing an employee | `DELETE /organizations/me/employees/:id` |
 | Planning a trip, one trip's page and report | `POST /trips` has another shape and vehicles have no device yet; `GET /trips/:id`, `/trips/:id/events`, `/signals`, `/report` |
+| Reviewing or disputing an event | `PATCH /events/:id/review` and `POST /events/:id/dispute` answer in another shape |
+| Fleets: a driver's usual vehicle | `POST` and `PATCH /organizations/me/drivers` only take `vehicleId: null` |
+| Fleet drivers: declaring a trip | `GET /vehicles` is for staff only; no `/trips/driver-tasks` |
 | Fleets: adding or changing a vehicle | `POST` and `PATCH /vehicles` don't take the `fleet` profile |
-| Fleet overview, drivers, exceptions, insights | `/fleet/exceptions`, `/fleet/insights`; other query parameters on `/fleet/overview`, `/fleet/drivers` |
-| Insurance overview, applicants, assessments, claims, policies | `/insurance/applicants`, `/insurance/assessments`; other query parameters on `/insurance/claims` |
+| Fleet overview, drivers, exceptions, insights | `/fleet/exceptions`, `/fleet/insights`; other query parameters (`managerId`) and another shape on `/fleet/overview`, `/fleet/drivers` |
+| Insurance overview, applicants, assessments, claims, policies | `/insurance/applicants`, `/insurance/assessments`; another shape and lowercase `status` on `/insurance/claims` |
 
 The pages of an organization's own drivers and employees were not checked.
 

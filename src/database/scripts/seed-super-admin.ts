@@ -10,8 +10,12 @@
  */
 
 import * as argon2 from 'argon2';
+import type { Model } from 'mongoose';
+import { NestFactory } from '@nestjs/core';
+import { getModelToken } from '@nestjs/mongoose';
 import { UserGender, UserRole, UserStatus } from '@common/enums';
-import { bootstrap } from '../seed/seed-kit';
+import { User } from '@modules/users/user.model';
+import { AppModule } from '../../app.module';
 
 async function seedSuperAdmin() {
   const [username, email, password, fullName] = process.argv.slice(2);
@@ -21,15 +25,17 @@ async function seedSuperAdmin() {
   }
 
   const passwordHash = await argon2.hash(password);
-  const { app, models } = await bootstrap({ allowProduction: true });
+  // Not through seed-kit: it needs faker, which a production image doesn't have
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  const users = app.get<Model<User>>(getModelToken(User.name));
 
   try {
-    if (await models.user.exists({ role: UserRole.SUPER_ADMIN })) {
+    if (await users.exists({ role: UserRole.SUPER_ADMIN })) {
       console.log('A super admin already exists, nothing to do');
       return;
     }
 
-    await models.user.create({
+    await users.create({
       username: username.trim(), // the schema lowercases it, and the email
       fullName: fullName.trim(),
       email: email.trim(),

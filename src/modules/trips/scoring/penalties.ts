@@ -3,7 +3,7 @@ import { INCIDENT_CATEGORY } from '@modules/incidents/incident-category';
 import { roundToOneDecimal } from '../helpers/trip-scoring';
 
 /** SRS §8.2: how much a type of incident weighs. */
-const RISK_WEIGHTS: Record<IncidentType, number> = {
+export const RISK_WEIGHTS: Record<IncidentType, number> = {
   [IncidentType.HARSH_ACCELERATION]: 1.5,
   [IncidentType.HARSH_BRAKING]: 2,
   [IncidentType.SPEEDING]: 2,
@@ -17,12 +17,12 @@ const RISK_WEIGHTS: Record<IncidentType, number> = {
 /** The others are over in a moment, so their duration doesn't count. */
 const INSTANT = [IncidentType.HARSH_ACCELERATION, IncidentType.HARSH_BRAKING, IncidentType.POOR_LATERAL_CONTROL];
 
-const FREQUENCY_STEP = 0.5;
-const FREQUENCY_WINDOW_MS = 5 * 60_000;
-const DURATION_UNIT_MS = 10_000;
-const MAX_DURATION_FACTOR = 3;
-const CORRELATION_FACTOR = 1.5;
-const CORRELATION_WINDOW_MS = 3000;
+export const FREQUENCY_STEP = 0.5;
+export const FREQUENCY_WINDOW_MS = 5 * 60_000;
+export const DURATION_UNIT_MS = 10_000;
+export const MAX_DURATION_FACTOR = 3;
+export const CORRELATION_FACTOR = 1.5;
+export const CORRELATION_WINDOW_MS = 3000;
 
 export type ScorableIncident = {
   type: IncidentType;

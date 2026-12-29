@@ -25,6 +25,8 @@ import { TelemetryGateway } from './ingestion/telemetry.gateway';
 import { TelemetryService } from './ingestion/telemetry.service';
 import { EvaluationsController } from './evaluations/evaluations.controller';
 import { EvaluationsService } from './evaluations/evaluations.service';
+import { SystemHealthController } from './health/system-health.controller';
+import { SystemHealthService } from './health/system-health.service';
 import { TripCounter, TripCounterSchema } from './planning/trip-counter.model';
 import { TripCounterRepository } from './planning/trip-counter.repository';
 import { TripPlanningController } from './planning/trip-planning.controller';
@@ -37,6 +39,7 @@ import { TripProcessingService } from './processing/trip-processing.service';
 import { TripRecordingController } from './recording/trip-recording.controller';
 import { TripRecordingRepository } from './recording/trip-recording.repository';
 import { TripRecordingService } from './recording/trip-recording.service';
+import { ScoringConfigController } from './scoring/scoring-config.controller';
 import { TripStatsRepository } from './stats/trip-stats.repository';
 import { TripStatsService } from './stats/trip-stats.service';
 import { TripMapController } from './trip-map/trip-map.controller';
@@ -72,6 +75,8 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     EvaluationsController,
     TripPlanningController,
     TripRecordingController,
+    ScoringConfigController,
+    SystemHealthController,
   ],
   providers: [
     TripsService,
@@ -92,6 +97,7 @@ import { TripRouteRepository } from './trip-map/trip-route.repository';
     TripProcessingQueue,
     TripProcessingProcessor,
     TripProcessingService,
+    SystemHealthService,
   ],
   exports: [TripsService, TripStatsService, TripRecordingService, TripMapService],
 })

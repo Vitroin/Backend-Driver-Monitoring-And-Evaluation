@@ -25,6 +25,7 @@ One role per user. What an organization member may **do** comes from permissions
 |---|---|---|
 | `super_admin` | no organization | Creates organizations, changes owners, invites and deactivates users. Sees no drivers or trips |
 | `driver` | school, fleet or insurer | Own dashboard, map, reports, coaching; disputes events; reports defects (fleet); insurance client side |
+| `independent_driver` | no organization | Signs up alone; records rides with the phone and sees only those |
 | `driver_instructor` | driving school employee | Reviews trainees' trips and events, passes or fails trips |
 | `school_administrator` | driving school owner | Every permission a school offers |
 | `fleet_analyst` | fleet employee | The fleet's manager role: reviews events, sees fleet figures |
@@ -34,8 +35,8 @@ One role per user. What an organization member may **do** comes from permissions
 
 ## Where it stands
 
-All three businesses (driving schools, fleets, insurers) work end to end on **seeded** trips. No real
-trip can reach `completed`: upload from the vehicle and processing are not built. That is the main gap.
+All three businesses (driving schools, fleets, insurers) work end to end on **seeded** trips. Trips from
+the car's unit are uploaded but not scored yet: that is the main gap. Independent drivers' rides are scored.
 Status of every feature: [`spec/README.md`](spec/README.md).
 
 ## Out of scope

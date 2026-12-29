@@ -25,6 +25,7 @@ until the team confirms them.
 | [11](11-fleet-live-features.md) | Fleet features that need real trips | Not started | P3 | 01, 02 |
 | [12](12-frontend-contract-alignment.md) | Frontend contract alignment | Not started | P1 | |
 | [13](13-operations-and-cleanup.md) | Operations and cleanup | Partial | P2 | |
+| [14](14-independent-drivers.md) | Independent drivers and phone rides | Done, needs real drives | P0 | FastAPI 02, 03 |
 
 ## Done
 

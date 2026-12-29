@@ -55,20 +55,22 @@ Fastify → AppThrottlerGuard (60/min per user and route, sockets too) → Authe
 | `supervisions` | Driver ↔ instructor or manager | One instructor per trainee; several managers per fleet driver |
 | `vehicles` | Plate, papers, load, status | Retired, never deleted |
 | `trips` | Status, measurements, score, decision, motion signals | One `recording` trip per driver |
-| `telemetrybatches` | Raw readings from the car, a few seconds per document | unique `{trip, sequence}` |
+| `telemetrybatches` | Raw readings from the car or phone, a few seconds per document. Phone readings: `accelX` and `accelY` are level but point in unknown directions | unique `{trip, sequence}` |
 | `triproutepoints` | GPS fixes, one per second | unique `{trip, recordedAt}` |
-| `incidents` | Type, severity 1–3, points, review, dispute | Copies `driver` and `organization` from the trip |
+| `incidents` | Type, severity 1–3, points and the penalty factors, review, dispute | Copies `driver` and `organization` from the trip |
 | `defects` | Vehicle problems (fleets) | `outcome: null` means open |
 | `insuranceclients`, `claims` | Insurance workflow | |
 | `consents` | Older score-sharing design | Nothing uses an accepted consent |
 | `refreshtokens`, `notifications`, `counters` | | |
 
 Trip lifecycle: `planned → recording → uploading → processing → completed | failed`. The driver's phone takes a
-trip as far as `processing`; nothing finishes it yet ([spec 02](spec/02-trip-processing-and-scoring.md)).
+trip as far as `processing`. The queue finishes rides recorded by a phone (`source: 'phone'`,
+[spec 14](spec/14-independent-drivers.md)); trips from the car's unit stop there
+([spec 02](spec/02-trip-processing-and-scoring.md)).
 
 ## Boundary with FastAPI
 
-- `modules/fast-api/` is the only caller. It sends `X-Service-Token` and times out after 5 s
+- `modules/fast-api/` is the only caller. It sends `X-Service-Token` and times out after 5 s, or 120 s for trip analysis
   (`helpers/getFetch.ts`). Paths are in `common/constant/fastApi.ts`.
 - FastAPI stores nothing and never sees users. This API decides access, then passes only the data needed.
 - `SERVICE_TOKEN` must be identical on both sides and **at least 32 characters**: FastAPI refuses to start

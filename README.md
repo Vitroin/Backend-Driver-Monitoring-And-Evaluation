@@ -42,9 +42,10 @@ The API is built with **NestJS 12 on Fastify**, stores data in **MongoDB**, and 
 | **Defect reports** | Fleet drivers report a problem with a trip's vehicle; a vehicle manager closes it with an outcome and a reply |
 | **Insurance applications** | An insurer registers a client, who accepts the terms and drives a set number of trips. The insurer sees only those trips and a facts-only report, then offers a yearly price or declines. If the client accepts the price, they are insured for one year |
 | **Insurance claims** | An insured client reports an accident and can add photos or dashcam videos. Claims staff write notes, decide and can reopen a claim |
-| **Accounts** | Invitation-only onboarding (the invitation email includes the username), login, token refresh, logout, logout everywhere, password reset by email OTP, forced password change, deactivate / reactivate a user |
+| **Independent drivers** | Sign up without an organization, record rides with the phone's GPS and motion sensors, get a score and the incidents behind it |
+| **Accounts** | Invitation-only onboarding for everyone else (the invitation email includes the username), login, token refresh, logout, logout everywhere, password reset by email OTP, forced password change, deactivate / reactivate a user |
 
-> The backend covers all three businesses: **driving schools**, **fleet companies** and **insurance companies**. Trips can be recorded through the driver's phone, which receives the car's readings over Bluetooth and sends them here. What is still missing is processing them into incidents and a score, so completed trips come from the [seeds](#74-seed-data).
+> The backend covers all three businesses: **driving schools**, **fleet companies** and **insurance companies**. Trips can be recorded through the driver's phone, which receives the car's readings over Bluetooth and sends them here. What is still missing is processing them into incidents and a score, so completed trips come from the [seeds](#74-seed-data). **Independent drivers** belong to none of the three: they record rides with the phone's own sensors, and those rides are scored.
 
 ### Roles
 
@@ -54,6 +55,7 @@ Each user has one role. The role an owner or employee gets depends on the organi
 | --- | --- | --- |
 | `super_admin` | — | Invites users, creates organizations, changes their owner, deactivates users, revokes sessions. **Passes every role check** (kept on purpose for testing; to be removed before release), but holds no permissions and has no organization, so it sees no drivers, trips or vehicles. |
 | `driver` | Driving school (trainee), fleet company, or insurance company (client) | Main user of the dashboards, map, reports and coaching. Sees only their own data. Can dispute their own events. In a fleet they report vehicle defects; an insurance client answers their application, starts their trips and reports claims. |
+| `independent_driver` | — | Signs up with `POST /auth/register`. Uses only `/rides` and their own account. Holds no permissions. |
 | `driver_instructor` | Driving school (employee) | Holds the permissions the owner granted. Sees their assigned trainees, or the whole school with `drivers_view`. Reviews events and passes or fails trips with `evaluations_manage`. |
 | `school_administrator` | Driving school (owner) | Holds every permission a driving school offers: employees, trainees, instructors, vehicles, trips, evaluations and settings. |
 | `fleet_analyst` | Fleet company (employee) | The fleet's manager role: same model as an instructor, but reviews events with `incidents_manage`. Sees the fleet figures with `trips_view`. |
@@ -293,18 +295,20 @@ stateDiagram-v2
     planned --> recording : driver starts it
     recording --> uploading : driver stops it
     uploading --> processing : all readings arrived
-    processing --> completed : not built yet
+    [*] --> recording : independent driver starts a ride
+    processing --> completed : scored (phone rides only)
     processing --> failed : not built yet
     completed --> completed : event reviewed, re-scored
 ```
 
-- The driver's phone takes a trip as far as `processing`. Nothing can finish it until [trip processing](#p2--missing-core-features) is built, so completed trips come from the seeds.
+- The driver's phone takes a trip as far as `processing`. Rides recorded by a phone (`source: phone`) are then analysed and finished. Trips from the car's unit wait until [their processing](#p2--missing-core-features) is built, so completed ones come from the seeds.
+- **Phone rides** have no organization and no vehicle. The `trip-processing` queue sends the readings to FastAPI, which finds the incidents; this API computes each penalty `P = R × F × D × S × C` (SRS §8.2, `trips/scoring/penalties.ts`). What a phone can't measure is listed in `detection.notEvaluated`. If braking or acceleration wasn't measured, the score stays `null`.
 - A driver can have only **one** trip recording at a time (unique index `one_recording_trip`).
 - `startedAt` holds the planned start while the trip is `planned`, and the actual start once recording begins.
 - `vehicleId` points at the vehicle; `vehicle` keeps its label from when the trip was planned, so renaming a vehicle does not change old reports.
-- Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. The measurements are filled in first, by the `trip-processing` queue; nothing fills in `eventsCount` and `score` yet. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
+- Measurements (`durationSeconds`, `distanceKm`, `averageSpeedKmh`, `topSpeedKmh`, `eventsCount`) and `score` stay **`null` until the trip is processed**. The measurements are filled in first, by the `trip-processing` queue; `eventsCount` and `score` follow for phone rides only. A planned trip therefore shows "—" instead of 0 and does not pull averages down.
 - Each trip copies `organization` from its driver, so an organization's trips can be listed with one query.
-- **Score** = 100 − the sum of `pointsDeducted` of the trip's counted incidents (floored at 0). Incidents dismissed as `false_positive` do not count. *The score is recomputed when an event is reviewed; nothing computes it when a trip is first processed yet.*
+- **Score** = 100 − the sum of `pointsDeducted` of the trip's counted incidents (floored at 0). Incidents dismissed as `false_positive` do not count. It is computed when a phone ride is processed, and again when an event is reviewed.
 - `eventsCount` counts only the incidents that still count toward the score.
 - **Risk** (SRS §8.5) is a virtual derived from the score: **≥ 85 low**, **65–84 medium**, **< 65 high**.
 - **Long-term score** (SRS §8.4) is the mean of trip scores weighted by `duration × exp(−age / 30 days)`. It is implemented as `longTermScore()` in `trips/helpers/trip-scoring.ts` but **not used yet**: the progress endpoints and the PDF use a plain `$avg`.
@@ -333,7 +337,7 @@ flowchart LR
     F --> R
 ```
 
-- `pointsDeducted` is stored as a positive number; the UI shows it as negative.
+- `pointsDeducted` is stored as a positive number; the UI shows it as negative. Phone rides also store why: `penalty` (the five factors), `peak`, `threshold`, `durationMs` and `verified`. An unverified incident costs 0 points.
 - `location` (WGS84) is `null` when no GPS fix was recorded. Such an incident still appears on the timeline, but not on the map.
 - `speedKmh` is nullable. `clipUrl` / `clipPublicId` point to a short Cloudinary clip (intended to be deleted after 90 days).
 - Each incident copies `driver` from its trip, so a driver's incidents can be queried directly.
@@ -539,7 +543,7 @@ erDiagram
 | `otp-cooldown:<purpose>:<userId>` | when the last OTP was issued | 60 seconds |
 | `one_time_token:<purpose>:<sha256(token)>` | user id | 15 min (forced password change), 8 h (account activation) |
 | `blocked_access_token:<sid>` | `true` (set on logout) | the rest of the access token's lifetime |
-| BullMQ queue `trip-processing` | ids of uploaded trips to measure | removed once done; failed jobs kept for 1 day |
+| BullMQ queue `trip-processing` | ids of uploaded trips to measure, and to score if a phone recorded them | removed once done; failed jobs kept for 1 day |
 | BullMQ queue `mail` | email jobs | removed once sent; failed jobs kept for 1 day |
 
 ---
@@ -635,6 +639,7 @@ Legend for the Access column:
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
+| POST | `/auth/register` | Public, 5/min | Sign up as an independent driver `{ fullName, email, username, password }` (password: 12 characters or more). Returns tokens and the user; 409 when the username or email is taken. |
 | POST | `/auth/login` | Public, 5/min | Log in with username and password. Returns tokens and the user, or `passwordChangeRequired` with a `passwordChangeToken`. |
 | POST | `/auth/refresh` | Public | Exchange a refresh token for a new token pair (single use) |
 | POST | `/auth/forced-change-password` | Public, 5/min | Set a new password using the `passwordChangeToken`. Returns tokens and the user. |
@@ -712,6 +717,17 @@ For the `driver` role, on their own trips (404 otherwise). The readings go throu
 | --- | --- | --- |
 | POST | `/trips/:tripId/start` | Start a planned trip. 409 if it isn't planned any more or another one is recording; 422 if it breaks a safety rule today |
 | POST | `/trips/:tripId/stop` | Stop recording; the trip then waits for the rest of its readings (409 if it isn't recording) |
+
+### Rides — `/rides`
+
+For the `independent_driver` role, on their own rides (404 otherwise). The readings go through the [telemetry socket](#websocket-socketio--telemetry).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/rides` | Start a ride `{ speedLimitKmh }` (20–140). 409 when one is already recording |
+| POST | `/rides/:id/stop` | Stop it; the score follows a few seconds after the last reading arrived |
+| GET | `/rides?page=&limit=` | Past rides, newest first |
+| GET | `/rides/:id` | One ride: score, risk, measurements, incidents with their penalty factors, route, `notEvaluated` |
 
 ### Event review and disputes — `/events`
 
@@ -931,7 +947,7 @@ The fields are in `src/modules/trips/ingestion/dtos/`; the design is in [`contex
 - **MongoDB 8 running as a replica set.** The code uses multi-document transactions (creating an organization or changing its owner, password changes, logging out everywhere, event review, closing a defect), and a standalone `mongod` rejects them. MongoDB Atlas is a replica set already.
 - **Redis** 6 or newer
 - A **Gmail account with an App Password**, used to send invitations and OTPs
-- The **FastAPI AI service**. `FASTAPI_URL` must be set for the app to start, but only the `/fast-api/*` routes and the PDF recommendations call it.
+- The **FastAPI AI service**. `FASTAPI_URL` must be set for the app to start, but only the `/fast-api/*` routes, the PDF recommendations and the processing of phone rides call it. Without it, rides wait in `processing`.
 
 A single-node replica set for local development:
 

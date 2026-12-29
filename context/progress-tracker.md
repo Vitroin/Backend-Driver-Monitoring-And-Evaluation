@@ -19,7 +19,8 @@ The resume point. Read this first, update it last
 | Insurance clients, claims | Done | Extras: [10](spec/10-insurance-extras.md) |
 | Driver dashboards, trip map, PDF report | Done | Real data needs 01 and 02 |
 | [01 Trip ingestion](spec/01-trip-ingestion.md) | Partial | Built and tested on a running server; needs the car, and rules for abandoned trips |
-| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Partial | **The critical path.** A BullMQ worker measures uploaded trips; incidents and the score are missing |
+| [02 Trip processing and scoring](spec/02-trip-processing-and-scoring.md) | Partial | Phone rides get incidents and a score; car trips are only measured |
+| [14 Independent drivers](spec/14-independent-drivers.md) | Done, needs real drives | Calibrate the thresholds with real rides |
 | [03 Notifications](spec/03-notifications.md) | Partial | Storage and gateway exist; nothing emits |
 | [04 Event video clips](spec/04-event-video-clips.md) | Not started | |
 | [05 AI coaching](spec/05-ai-coaching.md) | Partial | Proxy exists; FastAPI returns placeholders |
@@ -33,7 +34,7 @@ Measured 2026-12-29. A new failure against this is yours to fix.
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | **60 files, 412 tests, all passed** |
+| `npx vitest run` | **63 files, 433 tests, all passed** |
 | `npx tsc --noEmit --incremental false` | No errors |
 | `npx oxlint src/ test/` | Has pre-existing warnings (unused imports, empty files); compare before and after your change |
 | `npx nest build` | Succeeds |
@@ -57,6 +58,17 @@ Taken from the README and code; the reasons are there.
 - The AI service is a separate FastAPI app called over HTTP with a shared token.
 
 ## Session notes
+
+### 2026-12-29 (continued): independent drivers
+
+**Done:** [spec 14](spec/14-independent-drivers.md): self-registration, `/rides`, incidents through FastAPI, the SRS §8 penalties.
+
+**Decisions (user):** the driver picks the speed limit before each ride; accounts work without confirming the email; car
+trips stay unscored for now; no recording in the background.
+
+**Not verified:** a real phone in a real car.
+
+**Next step:** real rides, then calibrate the thresholds.
 
 ### 2026-12-29
 

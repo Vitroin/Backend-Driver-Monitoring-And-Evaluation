@@ -65,7 +65,7 @@ export function effectivePermissions({role,permissions,}: {
 }): Permission[] {
   const ownedType = OWNER_TYPE[role];
   if (ownedType) return [...PERMISSIONS_OFFERED[ownedType]];
-  if (role === UserRole.DRIVER || role === UserRole.SUPER_ADMIN) return [];
+  if ([UserRole.DRIVER, UserRole.INDEPENDENT_DRIVER, UserRole.SUPER_ADMIN].includes(role)) return [];
   return permissions ?? [];
 }
 

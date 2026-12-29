@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from './user.model';
 import { Model, Types } from 'mongoose';
 import { UserRole, UserStatus } from '@common/enums';
+import type { OrganizationTypes } from '@modules/organizations/organizations.enum';
 
 @Injectable()
 export class UsersRepository extends BaseRepository<User> {
@@ -13,6 +14,21 @@ export class UsersRepository extends BaseRepository<User> {
 
   override create(data: Partial<User>): Promise<UserDocument> {
     return new this.userModel(data).save();
+  }
+
+  async findOrganizationOf(userId: string) {
+    const user = await this.userModel
+      .findById(userId, 'organization')
+      .populate<{ organization: { _id: Types.ObjectId; name: string; organizationType: OrganizationTypes } | null }>(
+        'organization',
+        'name organizationType',
+      )
+      .lean()
+      .exec();
+    const organization = user?.organization;
+    return organization
+      ? { id: organization._id.toString(), name: organization.name, type: organization.organizationType }
+      : null;
   }
 
   deactivateUser(userId: string) {

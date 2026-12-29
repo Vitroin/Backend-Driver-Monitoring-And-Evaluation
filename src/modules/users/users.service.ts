@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { UsersRepository } from './users.repository';
 import { UsersFactory } from './users.factory';
 import { Types } from 'mongoose';
+import type { User, UserDocument } from './user.model';
 import { CreateUserDto } from './dto/create-user.dto';
 import { Permission, UserRole, UserStatus } from '@common/enums';
 import type { DataResponseDto, MessageResponseDto } from '@common';
@@ -166,6 +167,25 @@ export class UsersService {
       user.username = this.usersFactory.generateUsername(dto.email);
     }
     return this.usersRepository.create(user);
+  }
+
+  /** Someone who signs up alone: they chose their username and password, so the account works right away. */
+  createIndependentDriver(
+    fields: Pick<User, 'fullName' | 'email' | 'username'>,
+    passwordHash: string,
+  ): Promise<UserDocument> {
+    return this.usersRepository.create({
+      ...fields,
+      passwordHash,
+      role: UserRole.INDEPENDENT_DRIVER,
+      status: UserStatus.ACTIVE,
+      mustChangePassword: false,
+    });
+  }
+
+  /** The name and type of the user's organization; null for users without one. */
+  findOrganizationOf(userId: string) {
+    return this.usersRepository.findOrganizationOf(userId);
   }
 
   async findWithCredentialsById(id: string) {

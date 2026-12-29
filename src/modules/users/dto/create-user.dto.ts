@@ -18,7 +18,9 @@ export const CreateUserSchema = z.strictObject({
     .max(100, { message: 'Age must be at most 100' })
     .optional(),
   organization: objectIdSchema.meta({ description: 'Organization ID' }),
-  role: z.enum(UserRole, { message: `Role must be one of: ${Object.values(UserRole).join(', ')}` }),
+  role: z
+    .enum(UserRole, { message: `Role must be one of: ${Object.values(UserRole).join(', ')}` })
+    .refine((role): boolean => role !== UserRole.INDEPENDENT_DRIVER, { message: 'Independent drivers sign up themselves' }),
 });
 
 // permissions isn't in the request schema: only internal callers set it, already normalized (see inviteEmployee)

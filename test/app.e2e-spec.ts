@@ -3,7 +3,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 
-describe('AppController (e2e)', () => {
+describe('API (e2e)', () => {
   let app: NestFastifyApplication;
 
   beforeEach(async () => {
@@ -16,11 +16,13 @@ describe('AppController (e2e)', () => {
     await app.getHttpAdapter().getInstance().ready();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  it('starts, and refuses private routes without a token', async () => {
+    await request(app.getHttpServer()).get('/auth/me').expect(401);
+    await request(app.getHttpServer()).get('/trips').expect(401);
+  });
+
+  it('checks what is sent to public routes', async () => {
+    await request(app.getHttpServer()).post('/auth/login').send({}).expect(400);
   });
 
   afterEach(async () => {

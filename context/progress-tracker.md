@@ -57,6 +57,13 @@ Taken from the README and code; the reasons are there.
 
 ## Session notes
 
+### 2026-12-29 (continued): second full test
+
+**Added:** unit tests for the insurer's decisions, policies and claims, which lost theirs when the module was replaced.
+`npx vitest run`: 60 files, 428 tests, all passed. No application code was changed.
+
+**Checked in the browser:** the school, fleet and insurance journeys, and access from other organizations to the new routes.
+
 ### 2026-12-29 (continued): everything the web app's pages need
 
 **Done:** planning, declaring and recording trips by phone; one trip with its report and PDF; removing employees; fleet

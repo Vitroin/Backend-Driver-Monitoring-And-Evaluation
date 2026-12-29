@@ -1,5 +1,5 @@
 import { IncidentType, ReviewStatus, TripStatus } from '@common/enums';
-import { rtlPdfMake } from '../pdf/rtl-pdfmake';
+import { rtlPdfMake, spaceNumbers } from '../pdf/rtl-pdfmake';
 import { ReportsService } from '../reports.service';
 
 describe('driver report', () => {
@@ -54,6 +54,15 @@ describe('driver report', () => {
 
   it('uses no Arabic digits, which pdfmake-rtl prints backwards', async () => {
     expect(await textsOf('ar')).not.toMatch(/[٠-٩]/);
+  });
+
+  it('draws Arabic text with numbers word by word, so its spaces stay in place', () => {
+    const doc = spaceNumbers({ content: ['29 ديسمبر', 'Car 12'], footer: () => ({ text: 'سري 1/2' }) }) as {
+      content: unknown[];
+      footer: () => unknown;
+    };
+    expect(doc.content).toEqual([{ text: [{ text: '29' }, { text: ' ' }, { text: 'ديسمبر' }] }, 'Car 12']);
+    expect(doc.footer()).toEqual({ text: [{ text: 'سري' }, { text: ' ' }, { text: '1/2' }] });
   });
 
   it('keeps the English report as it was', async () => {

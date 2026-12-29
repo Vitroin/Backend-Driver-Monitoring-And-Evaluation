@@ -1,13 +1,12 @@
 import { UserRole } from '@common/enums';
 import { OrganizationTypes } from '@modules/organizations/organizations.enum';
-import { UnprocessableEntityException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { registerDriverSchema } from '../dtos';
 import { SupervisionService } from '../supervision.service';
 
 describe('SupervisionService.registerDriver', () => {
   const organizationId = new Types.ObjectId();
-  const driver = { _id: new Types.ObjectId(), fullName: 'Youssef Nabil', email: 'y@example.com', status: 'waiting_for_activation', licenseExpiresOn: null, hazmatQualified: false, get: () => new Date(0) };
+  const driver = { _id: new Types.ObjectId(), fullName: 'Youssef Nabil', email: 'y@example.com', status: 'waiting_for_activation', licenseExpiresOn: null, hazmatQualified: false, usualVehicle: null, get: () => new Date(0) };
   const mona = { _id: new Types.ObjectId(), fullName: 'Mona Hassan' };
   const omar = { _id: new Types.ObjectId(), fullName: 'Omar Ali' };
 
@@ -17,7 +16,8 @@ describe('SupervisionService.registerDriver', () => {
   const trips = { driverFigures: vi.fn() };
   const organizations = { getById: vi.fn() };
   const auth = { inviteUser: vi.fn() };
-  const service = new SupervisionService(supervisions as never, users as never, organizations as never, trips as never, auth as never);
+  const vehicles = { exists: vi.fn(), findLabels: vi.fn() };
+  const service = new SupervisionService(supervisions as never, users as never, organizations as never, trips as never, vehicles as never, auth as never);
 
   const fleet = (managerIds: string[]) => ({ licenseExpiresOn: '2027-05-01', hazmatQualified: true, managerIds });
   const register = (organizationType: OrganizationTypes, extra: object = {}) => {
@@ -33,6 +33,7 @@ describe('SupervisionService.registerDriver', () => {
     users.findInOrganization.mockResolvedValue([mona, omar]);
     auth.inviteUser.mockResolvedValue(driver);
     users.findDriverInOrganization.mockResolvedValue(driver);
+    vehicles.findLabels.mockResolvedValue([]);
     supervisions.findForDrivers.mockResolvedValue([{ driver: driver._id, supervisor: mona }]);
     trips.driverFigures.mockResolvedValue(new Map([[driver._id.toString(), figures]]));
   });
@@ -40,7 +41,7 @@ describe('SupervisionService.registerDriver', () => {
   it('assigns a fleet driver to their managers, ignoring repeats', async () => {
     const ids = [mona, omar, mona].map((manager) => manager._id.toString());
     const data = await register(OrganizationTypes.FLEET_COMPANY, { fleet: fleet(ids) });
-    expect(users.findInOrganization).toHaveBeenCalledWith(organizationId, [UserRole.FLEET_ANALYST], { includeInactive: false });
+    expect(users.findInOrganization).toHaveBeenCalledWith(organizationId, [UserRole.FLEET_ANALYST, UserRole.FLEET_MANAGER], { includeInactive: false });
     expect(supervisions.assignManagers).toHaveBeenCalledWith(organizationId, driver._id, [mona._id, omar._id]);
     expect(users.updateDriver).toHaveBeenCalledWith(driver._id.toString(), organizationId.toString(), {
       licenseExpiresOn: '2027-05-01',
@@ -73,16 +74,18 @@ describe('SupervisionService.registerDriver', () => {
     ['an unknown or deactivated manager', OrganizationTypes.FLEET_COMPANY, { fleet: fleet([mona._id.toString(), new Types.ObjectId().toString()]) }],
     ['an unknown or deactivated instructor', OrganizationTypes.DRIVING_SCHOOL, { instructorId: new Types.ObjectId().toString() }],
     ['an instructor in a fleet', OrganizationTypes.FLEET_COMPANY, { instructorId: mona._id.toString() }],
+    ['a vehicle of another fleet', OrganizationTypes.FLEET_COMPANY, { vehicleId: new Types.ObjectId().toString() }],
+    ['a vehicle in a school', OrganizationTypes.DRIVING_SCHOOL, { vehicleId: new Types.ObjectId().toString() }],
     ['managers in a school', OrganizationTypes.DRIVING_SCHOOL, { fleet: fleet([mona._id.toString()]) }],
   ])('refuses %s before creating the driver', async (_case, type, extra) => {
-    await expect(register(type, extra)).rejects.toThrow(UnprocessableEntityException);
+    await expect(register(type, extra)).rejects.toMatchObject({ status: 422 });
     expect(auth.inviteUser).not.toHaveBeenCalled();
   });
 
   it('refuses fields it does not know', () => {
     const body = { name: 'Youssef Nabil', email: 'y@example.com' };
     expect(registerDriverSchema.safeParse(body).success).toBe(true);
-    expect(registerDriverSchema.safeParse({ ...body, vehicleId: mona._id.toString() }).success).toBe(false);
+    expect(registerDriverSchema.safeParse({ ...body, role: 'super_admin' }).success).toBe(false);
     expect(registerDriverSchema.safeParse({ ...body, fleet: {} }).success).toBe(false);
   });
 });

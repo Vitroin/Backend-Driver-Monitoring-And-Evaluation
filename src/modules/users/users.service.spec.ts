@@ -33,8 +33,8 @@ describe('UsersService.findAllUsers', () => {
   it('filters by role only when asked', async () => {
     repository.findWithOrganization.mockResolvedValue([]);
     await service.findAllUsers();
-    expect(repository.findWithOrganization).toHaveBeenLastCalledWith({});
+    expect(repository.findWithOrganization).toHaveBeenLastCalledWith({ removedAt: null });
     await service.findAllUsers(UserRole.DRIVER);
-    expect(repository.findWithOrganization).toHaveBeenLastCalledWith({ role: UserRole.DRIVER });
+    expect(repository.findWithOrganization).toHaveBeenLastCalledWith({ removedAt: null, role: UserRole.DRIVER });
   });
 });

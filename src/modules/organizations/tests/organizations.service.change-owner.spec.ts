@@ -12,7 +12,7 @@ describe('OrganizationsService.changeOwner', () => {
   const users = { findByEmailInOrganization: vi.fn(), setRole: vi.fn() };
   const auth = { inviteUser: vi.fn(), resendInvitation: vi.fn(), deactivateUser: vi.fn() };
   const transactions = { run: vi.fn((work: () => Promise<unknown>) => work()) };
-  const service = new OrganizationsService(organizations as never, {} as never, users as never, transactions as never, auth as never);
+  const service = new OrganizationsService(organizations as never, {} as never, users as never, transactions as never, auth as never, {} as never);
 
   const change = () => service.changeOwner(orgId, 'admin-id', dto);
   const member = (role: UserRole, status = UserStatus.ACTIVE, _id = new Types.ObjectId()) => ({ _id, role, status });

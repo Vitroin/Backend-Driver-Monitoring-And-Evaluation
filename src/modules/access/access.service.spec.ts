@@ -5,7 +5,7 @@ import { AccessService } from './access.service';
 
 describe('AccessService', () => {
   const supervisionRepository = { findDriverIds: vi.fn() };
-  const usersService = { findDriverInOrganization: vi.fn() };
+  const usersService = { findDriverInOrganization: vi.fn(), findById: vi.fn() };
   const service = new AccessService(supervisionRepository as never, usersService as never);
 
   const org = new Types.ObjectId();
@@ -66,6 +66,29 @@ describe('AccessService', () => {
       expect(await service.canSeeDriver(owner, driver)).toBe(true);
       expect(await service.canSeeDriver(owner, other)).toBe(false);
       expect(usersService.findDriverInOrganization).toHaveBeenNthCalledWith(1, driver.toString(), org.toString());
+    });
+  });
+
+  describe('resolveManagerScope', () => {
+    const fleetOwner = staff(UserRole.FLEET_MANAGER);
+    const manager = { _id: new Types.ObjectId(), role: UserRole.FLEET_ANALYST, organization: org };
+
+    it("narrows an owner to one manager's drivers, or to their own", async () => {
+      usersService.findById.mockResolvedValue(manager);
+      supervisionRepository.findDriverIds.mockResolvedValue([driver]);
+      const narrowed = { kind: 'drivers', organization: org, drivers: [driver] };
+      expect(await service.resolveManagerScope(fleetOwner, manager._id.toString())).toEqual(narrowed);
+      expect(await service.resolveManagerScope(fleetOwner, fleetOwner._id.toString())).toEqual(narrowed);
+      expect(await service.resolveManagerScope(fleetOwner)).toEqual({ kind: 'organization', organization: org });
+    });
+
+    it("refuses another manager's drivers without DRIVERS_VIEW, and managers of another company", async () => {
+      supervisionRepository.findDriverIds.mockResolvedValue([]);
+      usersService.findById.mockResolvedValue(manager);
+      const limited = staff(UserRole.FLEET_ANALYST, [Permission.TRIPS_VIEW]);
+      await expect(service.resolveManagerScope(limited, manager._id.toString())).rejects.toMatchObject({ status: 403 });
+      usersService.findById.mockResolvedValue({ ...manager, organization: new Types.ObjectId() });
+      await expect(service.resolveManagerScope(fleetOwner, manager._id.toString())).rejects.toMatchObject({ status: 403 });
     });
   });
 });

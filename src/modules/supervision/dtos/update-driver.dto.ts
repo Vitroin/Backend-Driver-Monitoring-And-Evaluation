@@ -7,8 +7,11 @@ import { fleetDriverSchema } from './fleet-driver.schema';
 export const updateDriverSchema = z
   .strictObject({
     name: fullNameSchema.optional(),
-    instructorId: objectIdSchema.nullable().optional().meta({ description: 'Driving schools only; null = no instructor' }),
-    vehicleId: z.null().optional(), // sent by the web app; a driver's usual vehicle isn't stored yet
+    instructorId: objectIdSchema
+      .nullable()
+      .optional()
+      .meta({ description: 'Driving schools only; null = no instructor' }),
+    vehicleId: objectIdSchema.nullable().optional().meta({ description: 'Fleets only; null = no usual vehicle' }),
     status: z.enum([UserStatus.ACTIVE, UserStatus.INACTIVE]).optional(),
     fleet: fleetDriverSchema.optional().meta({ description: 'Fleets only' }),
   })

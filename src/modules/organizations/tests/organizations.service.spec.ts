@@ -2,6 +2,7 @@ import { UserRole, UserStatus } from '@common/enums';
 import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { OrganizationTypes } from '../organizations.enum';
+import { DEFAULT_FLEET_POLICY } from '../fleet-policy';
 import { OrganizationsService } from '../organizations.service';
 
 // createOrganization, changeOwner, and employees and invitations have spec files of their own
@@ -14,7 +15,7 @@ describe('OrganizationsService', () => {
   };
   const repository = { find: vi.fn(), findById: vi.fn(), updateById: vi.fn() };
   const users = { findEmployees: vi.fn() };
-  const service = new OrganizationsService(repository as never, {} as never, users as never, {} as never, {} as never);
+  const service = new OrganizationsService(repository as never, {} as never, users as never, {} as never, {} as never, {} as never);
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -32,7 +33,7 @@ describe('OrganizationsService', () => {
       _id: organization._id.toString(),
       name: 'Nile Swift',
       type: OrganizationTypes.FLEET_COMPANY,
-      settings: { ...organization.settings, fleet: null, assessment: null },
+      settings: { ...organization.settings, fleet: DEFAULT_FLEET_POLICY, assessment: null },
     });
   });
 
@@ -50,6 +51,16 @@ describe('OrganizationsService', () => {
         $set: { 'settings.passThreshold': 80, 'settings.speedLimitKmh': 60 },
       });
       expect(saved.settings).toMatchObject(settings);
+    });
+
+    it('saves a fleet’s policy, checked, and ignores what belongs to insurers', async () => {
+      repository.updateById.mockResolvedValue({ ...organization, settings });
+      const assessment = { requiredTrips: 5, minTripKm: 5 };
+      await service.updateSettings(organization._id, { ...settings, fleet: DEFAULT_FLEET_POLICY, assessment });
+      expect(repository.updateById.mock.lastCall![1].$set).toMatchObject({ 'settings.fleet': DEFAULT_FLEET_POLICY });
+      expect(repository.updateById.mock.lastCall![1].$set).not.toHaveProperty(['settings.assessment']);
+      const broken = { ...DEFAULT_FLEET_POLICY, dailyDrivingLimitMin: 120 };
+      await expect(service.updateSettings(organization._id, { ...settings, fleet: broken })).rejects.toMatchObject({ status: 422 });
     });
 
     it('is a 404 for an unknown organization', async () => {

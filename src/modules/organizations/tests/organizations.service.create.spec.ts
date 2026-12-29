@@ -10,7 +10,7 @@ describe('OrganizationsService.createOrganization', () => {
     const auth = { inviteUser: vi.fn() };
     const transactions = { run: (work: () => Promise<unknown>) => work() };
     const factory = { createOrganization: vi.fn() };
-    const service = new OrganizationsService(repository as never, factory as never, {} as never, transactions as never, auth as never);
+    const service = new OrganizationsService(repository as never, factory as never, {} as never, transactions as never, auth as never, {} as never);
 
     await expect(service.createOrganization({ name: 'Cairo School' } as never)).rejects.toMatchObject({ status: 409 });
     expect(auth.inviteUser).not.toHaveBeenCalled();

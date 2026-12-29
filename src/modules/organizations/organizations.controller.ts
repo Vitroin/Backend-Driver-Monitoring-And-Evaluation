@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { minutes, Throttle } from '@nestjs/throttler';
 import { ParseObjectIdPipe } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
@@ -190,7 +190,10 @@ export class OrganizationsController {
   @ApiOperation({ summary: "Change an employee's name, permissions or access" })
   @ApiParam({ name: 'employeeId', type: String, example: '665f1c2e8b3e4a1d2c9f0a13' })
   @ApiResponse({ status: 200, standardSchema: employeeResponseSchema })
-  @ApiResponse({ status: 403, description: 'Needs EMPLOYEES_MANAGE, goes beyond your own permissions, or edits yourself' })
+  @ApiResponse({
+    status: 403,
+    description: 'Needs EMPLOYEES_MANAGE, goes beyond your own permissions, or edits yourself',
+  })
   @ApiResponse({ status: 404, description: 'No such employee in your organization' })
   @ApiResponse({ status: 422, description: 'The employee has not activated their account yet' })
   @Patch('me/employees/:employeeId')
@@ -200,6 +203,22 @@ export class OrganizationsController {
     @Body({ schema: updateEmployeeSchema }) dto: UpdateEmployeeDto,
   ) {
     return this.organizationsService.updateEmployee(editor, employeeId, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(PermissionsGuard)
+  @RequiredPermissions([Permission.EMPLOYEES_MANAGE])
+  @ApiOperation({ summary: 'Remove an employee for good; past reviews keep their name' })
+  @ApiParam({ name: 'employeeId', type: String, example: '665f1c2e8b3e4a1d2c9f0a13' })
+  @ApiResponse({ status: 204 })
+  @ApiResponse({ status: 404, description: 'No such employee in your organization' })
+  @HttpCode(204)
+  @Delete('me/employees/:employeeId')
+  removeEmployee(
+    @CurrentUser() editor: UserDocument,
+    @Param('employeeId', ParseObjectIdPipe) employeeId: Types.ObjectId,
+  ) {
+    return this.organizationsService.removeEmployee(editor, employeeId);
   }
 
   @ApiBearerAuth()

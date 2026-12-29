@@ -11,6 +11,7 @@ import { AccessModule } from '@modules/access';
 import { OrganizationDriversController } from './controllers/organization-drivers.controller';
 import { OrganizationInstructorsController } from './controllers/organization-instructors.controller';
 import { OrganizationManagersController } from './controllers/organization-managers.controller';
+import { VehiclesModule } from '@modules/vehicles/vehicles.module';
 import { TripsModule } from '@modules/trips/trips.module';
 
 @Module({
@@ -20,9 +21,15 @@ import { TripsModule } from '@modules/trips/trips.module';
     OrganizationsModule,
     AccessModule,
     TripsModule,
+    VehiclesModule,
     AuthModule,
   ],
-  controllers: [SupervisionController, OrganizationDriversController, OrganizationInstructorsController, OrganizationManagersController],
+  controllers: [
+    SupervisionController,
+    OrganizationDriversController,
+    OrganizationInstructorsController,
+    OrganizationManagersController,
+  ],
   providers: [SupervisionService, SupervisionRepository],
 })
 export class SupervisionModule {}

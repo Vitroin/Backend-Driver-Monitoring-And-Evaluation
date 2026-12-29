@@ -1,3 +1,4 @@
+import { forbidden } from '@common/errors';
 import { Permission, UserRole } from '@common/enums';
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -28,9 +29,32 @@ export class AccessService {
     return { kind: 'drivers', drivers, organization: viewer.organization };
   }
 
+  /** Who looks after whom in the organization. */
+  findAssignments(organization: Types.ObjectId): Promise<{ driver: Types.ObjectId; supervisor: Types.ObjectId }[]> {
+    return this.supervisionRepository.findAssignments(organization);
+  }
+
   /** The drivers assigned to this manager in the organization. */
   findAssignedDrivers(manager: Types.ObjectId, organization: Types.ObjectId): Promise<Types.ObjectId[]> {
     return this.supervisionRepository.findDriverIds(manager, organization);
+  }
+
+  /**
+   * The viewer's scope, narrowed to the drivers assigned to one manager (or to the owner). Everyone may ask for their
+   * own; someone else's needs DRIVERS_VIEW.
+   */
+  async resolveManagerScope(viewer: Viewer, managerId?: string): Promise<DriverScope> {
+    const scope = await this.resolveScope(viewer);
+    if (!managerId || scope.kind === 'none') return scope;
+    if (!viewer._id.equals(managerId)) {
+      const manager = await this.usersService.findById(managerId);
+      const isManager =
+        manager?.organization?.equals(scope.organization) &&
+        [UserRole.FLEET_ANALYST, UserRole.FLEET_MANAGER].includes(manager.role);
+      if (scope.kind !== 'organization' || !isManager) throw forbidden('You cannot see this manager’s drivers');
+    }
+    const drivers = await this.findAssignedDrivers(new Types.ObjectId(managerId), scope.organization);
+    return { kind: 'drivers', organization: scope.organization, drivers };
   }
 
   /** Is this driver inside the viewer's scope? For a whole-organization scope, the id must be a driver of that organization. */

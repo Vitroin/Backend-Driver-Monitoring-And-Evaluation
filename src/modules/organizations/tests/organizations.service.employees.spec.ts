@@ -7,11 +7,12 @@ import { OrganizationsService } from '../organizations.service';
 
 describe('OrganizationsService: employees and invitations', () => {
   const organizationsRepository = { findById: vi.fn(), findOne: vi.fn() };
-  const usersService = { updateFullName: vi.fn(), findOne: vi.fn(), findDriverInOrganization: vi.fn(), setPermissions: vi.fn() };
+  const events = { emitAsync: vi.fn() };
+  const usersService = { markRemoved: vi.fn(), updateFullName: vi.fn(), findOne: vi.fn(), findDriverInOrganization: vi.fn(), setPermissions: vi.fn() };
   const authService = { resendInvitation: vi.fn(), inviteUser: vi.fn(), deactivateUser: vi.fn(), reactivateUser: vi.fn() };
   const transactions = { run: (work: () => unknown) => work() };
   const service = new OrganizationsService(
-    organizationsRepository as never, {} as never, usersService as never, transactions as never, authService as never,
+    organizationsRepository as never, {} as never, usersService as never, transactions as never, authService as never, events as never,
   );
 
   const orgId = new Types.ObjectId();
@@ -74,7 +75,7 @@ describe('OrganizationsService: employees and invitations', () => {
     it('refuses another role, and permissions the editor does not hold', async () => {
       const editor = { ...owner, role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.EMPLOYEES_MANAGE] };
       await expect(service.inviteOwnEmployee(owner as never, { ...dto, role: UserRole.SUPER_ADMIN })).rejects.toMatchObject({ status: 422 });
-      await expect(service.inviteOwnEmployee(editor as never, dto)).rejects.toThrow(ForbiddenException);
+      await expect(service.inviteOwnEmployee(editor as never, dto)).rejects.toMatchObject({ status: 403 });
       expect(authService.inviteUser).not.toHaveBeenCalled();
     });
   });
@@ -97,12 +98,31 @@ describe('OrganizationsService: employees and invitations', () => {
     it('refuses your own account, someone with more authority, and a status before activation', async () => {
       const editor = { ...owner, role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.EMPLOYEES_MANAGE] };
       const status = UserStatus.INACTIVE as const;
-      await expect(service.updateEmployee(owner as never, owner._id, { status })).rejects.toThrow(ForbiddenException);
+      await expect(service.updateEmployee(owner as never, owner._id, { status })).rejects.toMatchObject({ status: 422 });
       usersService.findOne.mockResolvedValue(stored([Permission.SETTINGS_MANAGE]));
-      await expect(service.updateEmployee(editor as never, new Types.ObjectId(), { status })).rejects.toThrow(ForbiddenException);
+      await expect(service.updateEmployee(editor as never, new Types.ObjectId(), { status })).rejects.toMatchObject({ status: 403 });
       usersService.findOne.mockResolvedValue(stored([], UserStatus.WAITING_FOR_ACTIVATION));
       await expect(service.updateEmployee(owner as never, new Types.ObjectId(), { status })).rejects.toMatchObject({ status: 422 });
       expect(authService.deactivateUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('removeEmployee', () => {
+    it('ends their access, hides the account and lets others undo their assignments', async () => {
+      const id = new Types.ObjectId();
+      usersService.findOne.mockResolvedValue({ _id: id, id: id.toString(), permissions: [] });
+      await service.removeEmployee({ ...owner, id: 'owner' } as never, id);
+      expect(authService.deactivateUser).toHaveBeenCalledWith(id.toString(), 'owner');
+      expect(usersService.markRemoved).toHaveBeenCalledWith(id);
+      expect(events.emitAsync).toHaveBeenCalledWith('employee.removed', id);
+    });
+
+    it('refuses yourself and someone with more authority', async () => {
+      const editor = { ...owner, role: UserRole.DRIVER_INSTRUCTOR, permissions: [Permission.EMPLOYEES_MANAGE] };
+      await expect(service.removeEmployee(owner as never, owner._id)).rejects.toMatchObject({ status: 422 });
+      usersService.findOne.mockResolvedValue({ _id: new Types.ObjectId(), permissions: [Permission.SETTINGS_MANAGE] });
+      await expect(service.removeEmployee(editor as never, new Types.ObjectId())).rejects.toMatchObject({ status: 403 });
+      expect(usersService.markRemoved).not.toHaveBeenCalled();
     });
   });
 

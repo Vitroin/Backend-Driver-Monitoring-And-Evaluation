@@ -1,3 +1,4 @@
+import { conflict } from '@common/errors';
 import {
   BadRequestException,
   ConflictException,
@@ -173,7 +174,7 @@ export class AuthService implements OnModuleInit {
     } catch (error) {
       if (!(error instanceof mongo.MongoServerError) || error.code !== 11000) throw error;
       const field = error.keyPattern?.username ? 'Username' : 'Email';
-      throw new ConflictException(`${field} already exists`);
+      throw conflict('auth.errors.emailTaken', `${field} already exists`);
     }
 
     await this.transactions.afterCommit(() => this.sendInvitationEmail(user));

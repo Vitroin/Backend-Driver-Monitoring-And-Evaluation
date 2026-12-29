@@ -64,6 +64,14 @@ export class User {
   @Prop({ type: Boolean, default: false })
   hazmatQualified: boolean;
 
+  // Fleets: the vehicle the driver usually drives
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'Vehicle', default: null })
+  usualVehicle: Types.ObjectId | null;
+
+  // Employees taken out of the organization; kept only for the name on their past reviews
+  @Prop({ type: Date, default: null })
+  removedAt: Date | null;
+
   // Granted by the owner, already normalized (implied ones included). Empty for owners, drivers and the admin.
   @Prop({ type: [String], enum: Permission, default: [] })
   permissions: Permission[];

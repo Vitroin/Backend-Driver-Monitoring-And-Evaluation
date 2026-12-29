@@ -9,6 +9,9 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { forbidden, invalid } from '@common/errors';
+import { EMPLOYEE_REMOVED_EVENT } from './employee-removed.event';
 import { TransactionService } from '@shared/modules/transactions/transactions.service';
 import { type HydratedDocument, mongo, Types } from 'mongoose';
 import {
@@ -26,7 +29,13 @@ import type { EmployeeResponseDto } from './response';
 import type { OrganizationSummaryDto } from './response/organization-summary.response';
 import { OrganizationsFactory } from './organizations.factory';
 import { OrganizationsRepository } from './organizations.repository';
-import { EMPLOYEE_ROLES, type OrganizationTypes, OWNER_ROLES } from './organizations.enum';
+import {
+  checkAssessmentRequirements,
+  checkFleetPolicy,
+  DEFAULT_ASSESSMENT_REQUIREMENTS,
+  DEFAULT_FLEET_POLICY,
+} from './fleet-policy';
+import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from './organizations.enum';
 import { effectivePermissions, normalizePermissions } from '@modules/access';
 import { requireOrganization } from './require-organization';
 
@@ -38,6 +47,7 @@ export class OrganizationsService {
     private readonly usersService: UsersService,
     private readonly transactions: TransactionService,
     private readonly authService: AuthService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /** Creates the organization, then its owner as a new invited user (emailed a link to set their password). All or nothing. */
@@ -122,7 +132,7 @@ export class OrganizationsService {
         _id: _id.toString(),
         name,
         type: organizationType,
-        settings: toSettings(settings),
+        settings: toSettings(organizationType, settings),
         owner: owner
           ? { _id: owner.id as string, name: owner.fullName, email: owner.email, status: owner.status }
           : null,
@@ -139,9 +149,17 @@ export class OrganizationsService {
     return toProfile(org);
   }
 
-  async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh }: UpdateSettingsDto) {
+  async updateSettings(id: Types.ObjectId, { passThreshold, speedLimitKmh, fleet, assessment }: UpdateSettingsDto) {
+    const { organizationType } = await this.getById(id.toString());
+    const isFleet = organizationType === OrganizationTypes.FLEET_COMPANY;
+    const isInsurer = organizationType === OrganizationTypes.INSURANCE_COMPANY;
     const org = await this.organizationsRepository.updateById(id.toString(), {
-      $set: { 'settings.passThreshold': passThreshold, 'settings.speedLimitKmh': speedLimitKmh },
+      $set: {
+        'settings.passThreshold': passThreshold,
+        'settings.speedLimitKmh': speedLimitKmh,
+        ...(isFleet && fleet && { 'settings.fleet': checkFleetPolicy(fleet) }),
+        ...(isInsurer && assessment && { 'settings.assessment': checkAssessmentRequirements(assessment) }),
+      },
     });
     if (!org) throw new NotFoundException('Organization not found');
     return toProfile(org);
@@ -173,25 +191,42 @@ export class OrganizationsService {
 
   /** Changes an employee's name, permissions or access; only the fields that were sent. All or nothing. */
   async updateEmployee(editor: UserDocument, employeeId: Types.ObjectId, dto: UpdateEmployeeDto) {
-    if (editor._id.equals(employeeId)) throw new ForbiddenException('You cannot change your own account here');
+    if (editor._id.equals(employeeId))
+      throw invalid('org.employees.errors.self', 'You cannot change your own account here');
     const { org, employee } = await this.findOwnEmployee(editor, employeeId);
     const { name, role, permissions, status } = dto;
     if (role) requireEmployeeRole(role, org.organizationType);
     // Someone with more authority than the editor can't be changed by them
     requireHeld(editor, employee.permissions);
     if (status && employee.status === UserStatus.WAITING_FOR_ACTIVATION) {
-      throw new UnprocessableEntityException('This employee has not activated their account yet');
+      throw invalid('org.errors.notActivated', 'This employee has not activated their account yet');
     }
 
     await this.transactions.run(async () => {
       if (name) await this.usersService.updateFullName(employee.id as string, name);
       if (permissions) await this.updateEmployeePermissions(editor, employeeId, { permissions });
       if (status && status !== employee.status) {
-        if (status === UserStatus.INACTIVE) await this.authService.deactivateUser(employee.id as string, editor.id as string);
+        if (status === UserStatus.INACTIVE)
+          await this.authService.deactivateUser(employee.id as string, editor.id as string);
         else await this.authService.reactivateUser(employee.id as string);
       }
     });
     return toEmployee((await this.findOwnEmployee(editor, employeeId)).employee);
+  }
+
+  /**
+   * Takes an employee out for good. The record stays without its email and out of every list, so past reviews and
+   * decisions keep the reviewer's name, and the email can be invited again.
+   */
+  async removeEmployee(editor: UserDocument, employeeId: Types.ObjectId): Promise<void> {
+    if (editor._id.equals(employeeId)) throw invalid('org.employees.errors.self', 'You cannot remove yourself');
+    const { employee } = await this.findOwnEmployee(editor, employeeId);
+    requireHeld(editor, employee.permissions);
+    await this.transactions.run(async () => {
+      await this.authService.deactivateUser(employee.id as string, editor.id as string);
+      await this.usersService.markRemoved(employee._id);
+      await this.eventEmitter.emitAsync(EMPLOYEE_REMOVED_EVENT, employee._id);
+    });
   }
 
   /** Creates invites an employee into the organization */
@@ -206,7 +241,8 @@ export class OrganizationsService {
     const permissions = normalizePermissions(dto.permissions, organization.organizationType);
     const held = new Set(effectivePermissions(inviter));
     // Nobody grants a permission they don't hold, except the super admin, who holds none but manages every organization
-    if (!isSuperAdmin && !permissions.every((p) => held.has(p))) throw new ForbiddenException('Beyond your own permissions');
+    if (!isSuperAdmin && !permissions.every((p) => held.has(p)))
+      throw new ForbiddenException('Beyond your own permissions');
 
     await this.authService.inviteUser({
       ...dto,
@@ -336,12 +372,14 @@ export class OrganizationsService {
   }
 }
 
-const toSettings = ({ passThreshold, speedLimitKmh }: OrganizationSettings) => ({
+const toSettings = (
+  type: OrganizationTypes,
+  { passThreshold, speedLimitKmh, fleet, assessment }: OrganizationSettings,
+) => ({
   passThreshold,
   speedLimitKmh,
-  // Not built in this API yet
-  fleet: null,
-  assessment: null,
+  fleet: type === OrganizationTypes.FLEET_COMPANY ? (fleet ?? DEFAULT_FLEET_POLICY) : null,
+  assessment: type === OrganizationTypes.INSURANCE_COMPANY ? (assessment ?? DEFAULT_ASSESSMENT_REQUIREMENTS) : null,
 });
 
 /** The web app's OrganizationProfileDto. */
@@ -349,7 +387,7 @@ const toProfile = ({ _id, name, organizationType, settings }: HydratedDocument<O
   _id: _id.toString(),
   name,
   type: organizationType,
-  settings: toSettings(settings),
+  settings: toSettings(organizationType, settings),
 });
 
 /** The web app's EmployeeDto. */
@@ -365,12 +403,12 @@ const toEmployee = (employee: UserDocument): EmployeeResponseDto => ({
 });
 
 function requireEmployeeRole(role: UserRole, type: OrganizationTypes) {
-  if (role !== EMPLOYEE_ROLES[type]) throw new UnprocessableEntityException('This organization has no such role');
+  if (role !== EMPLOYEE_ROLES[type]) throw invalid('org.employees.errors.role', 'This organization has no such role');
 }
 
 function requireHeld(editor: UserDocument, permissions: Permission[]) {
   const held = effectivePermissions(editor);
   if (!permissions.every((permission) => held.includes(permission))) {
-    throw new ForbiddenException('Beyond your own permissions');
+    throw forbidden('Beyond your own permissions', 'org.employees.errors.authority');
   }
 }

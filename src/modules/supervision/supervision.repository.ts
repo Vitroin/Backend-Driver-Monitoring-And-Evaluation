@@ -50,6 +50,17 @@ export class SupervisionRepository extends BaseRepository<Supervision> {
       .exec();
   }
 
+  findAssignments(organization: Types.ObjectId): Promise<{ driver: Types.ObjectId; supervisor: Types.ObjectId }[]> {
+    return this.model
+      .find({ organization }, { driver: 1, supervisor: 1, _id: 0 })
+      .lean<{ driver: Types.ObjectId; supervisor: Types.ObjectId }[]>()
+      .exec();
+  }
+
+  async removeSupervisor(supervisor: Types.ObjectId): Promise<void> {
+    await this.model.deleteMany({ supervisor }).exec();
+  }
+
   unassign(organization: Types.ObjectId, driver: Types.ObjectId, supervisor?: Types.ObjectId) {
     return this.model.deleteMany({ organization, driver, ...(supervisor && { supervisor }) }).exec();
   }

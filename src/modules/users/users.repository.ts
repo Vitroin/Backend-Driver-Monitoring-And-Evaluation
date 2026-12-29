@@ -46,7 +46,7 @@ export class UsersRepository extends BaseRepository<User> {
   countByOrganizationAndRole() {
     return this.userModel
       .aggregate<{ _id: { organization: Types.ObjectId; role: UserRole }; count: number }>([
-        { $match: { organization: { $type: 'objectId' } } },
+        { $match: { organization: { $type: 'objectId' }, removedAt: null } },
         { $group: { _id: { organization: '$organization', role: '$role' }, count: { $sum: 1 } } },
       ])
       .exec();
@@ -60,6 +60,6 @@ export class UsersRepository extends BaseRepository<User> {
   }
 
   reactivateUser(userId: string) {
-    return this.updateOne({ _id: userId, status: UserStatus.INACTIVE }, { status: UserStatus.ACTIVE });
+    return this.updateOne({ _id: userId, status: UserStatus.INACTIVE, removedAt: null }, { status: UserStatus.ACTIVE });
   }
 }

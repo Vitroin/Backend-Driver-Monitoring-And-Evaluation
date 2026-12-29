@@ -11,7 +11,7 @@ export const registeredDriverSchema = z.object({
   email: z.email(),
   status: z.enum(UserStatus),
   instructor: personSchema.nullable().meta({ description: 'Driving schools only' }),
-  vehicle: z.null(),
+  vehicle: z.object({ _id: objectIdSchema, label: z.string() }).nullable().meta({ description: 'Fleets only' }),
   fleet: z
     .object({
       licenseExpiresOn: calendarDateSchema.nullable(),

@@ -10,7 +10,10 @@ export const registerDriverSchema = z.strictObject({
     .nullable()
     .default(null)
     .meta({ description: "Driving schools only: the trainee's instructor. null = assign one later" }),
-  vehicleId: z.null().optional(), // sent by the web app; a driver's usual vehicle isn't stored yet
+  vehicleId: objectIdSchema
+    .nullable()
+    .default(null)
+    .meta({ description: 'Fleets only: the vehicle they usually drive' }),
   fleet: fleetDriverSchema.nullable().default(null).meta({ description: 'Fleets only' }),
 });
 export type RegisterDriverDto = z.infer<typeof registerDriverSchema>;

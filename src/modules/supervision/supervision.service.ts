@@ -10,14 +10,24 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { mongo, Types } from 'mongoose';
-import { EMPLOYEE_ROLES, OrganizationTypes } from '@modules/organizations/organizations.enum';
+import { EMPLOYEE_ROLES, OrganizationTypes, OWNER_ROLES } from '@modules/organizations/organizations.enum';
 import { MessageResponseDto } from '@common';
 import { UserRole, UserStatus } from '@common/enums';
 import type { FleetDriverDto, RegisterDriverDto, UpdateDriverDto } from './dtos';
 import type { RegisteredDriverDto } from './registered-driver.response';
 import type { OrganizationDocument } from '@modules/organizations/organization.model';
+import { invalid } from '@common/errors';
+import { EMPLOYEE_REMOVED_EVENT } from '@modules/organizations/employee-removed.event';
+import { VehiclesService } from '@modules/vehicles/vehicles.service';
+import { OnEvent } from '@nestjs/event-emitter';
 import { TripsWebService } from '@modules/trips/web/trips-web.service';
 import type { UserDocument } from '@modules/users/user.model';
+
+type DriverLinks = Pick<UpdateDriverDto, 'instructorId' | 'vehicleId'> & { fleet?: FleetDriverDto | null };
+
+/** Who may look after a driver. In a fleet that is also the owner. */
+const supervisorRoles = (type: OrganizationTypes): UserRole[] =>
+  type === OrganizationTypes.FLEET_COMPANY ? [EMPLOYEE_ROLES[type], OWNER_ROLES[type]] : [EMPLOYEE_ROLES[type]];
 
 @Injectable()
 export class SupervisionService {
@@ -26,6 +36,7 @@ export class SupervisionService {
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
     private readonly tripsWebService: TripsWebService,
+    private readonly vehiclesService: VehiclesService,
     private readonly authService: AuthService,
   ) {}
 
@@ -42,7 +53,8 @@ export class SupervisionService {
       EMPLOYEE_ROLES[organization.organizationType],
     );
     if (!supervisor) throw new NotFoundException('Supervisor not found in this organization');
-    if (supervisor.status === UserStatus.INACTIVE) throw new UnprocessableEntityException('This supervisor is deactivated');
+    if (supervisor.status === UserStatus.INACTIVE)
+      throw new UnprocessableEntityException('This supervisor is deactivated');
 
     if (organization.organizationType === OrganizationTypes.DRIVING_SCHOOL) {
       await this.supervisionsRepository.replaceInstructor(organization._id, driver._id, supervisor._id);
@@ -96,7 +108,7 @@ export class SupervisionService {
     const driver = await this.usersService.findDriverInOrganization(driverId.toString(), organizationId.toString());
     if (!driver) throw new NotFoundException('Driver not found in this organization');
     if (dto.status && driver.status === UserStatus.WAITING_FOR_ACTIVATION) {
-      throw new UnprocessableEntityException('This driver has not activated their account yet');
+      throw invalid('org.errors.notActivated', 'This driver has not activated their account yet');
     }
     await this.checkSupervisors(organization, dto);
 
@@ -117,12 +129,19 @@ export class SupervisionService {
   /** The organization's driver registry (trainees in a driving school), by name, each with their figures. */
   async listDrivers(organizationId: Types.ObjectId): Promise<RegisteredDriverDto[]> {
     const organization = await this.requireRegistry(organizationId);
-    return this.describeDrivers(organization, await this.usersService.findInOrganization(organizationId, [UserRole.DRIVER]));
+    return this.describeDrivers(
+      organization,
+      await this.usersService.findInOrganization(organizationId, [UserRole.DRIVER]),
+    );
   }
 
   /** Instructors a trainee can be assigned to: the driving school's active instructors, by name. */
   listInstructors(organizationId: Types.ObjectId) {
-    return this.listSupervisors(organizationId, OrganizationTypes.DRIVING_SCHOOL, 'Only driving schools have instructors');
+    return this.listSupervisors(
+      organizationId,
+      OrganizationTypes.DRIVING_SCHOOL,
+      'Only driving schools have instructors',
+    );
   }
 
   /** Managers a driver can be assigned to: the fleet's active analysts, by name. */
@@ -133,7 +152,7 @@ export class SupervisionService {
   private async listSupervisors(organizationId: Types.ObjectId, type: OrganizationTypes, otherwise: string) {
     const organization = await this.organizationsService.getById(organizationId.toString());
     if (organization.organizationType !== type) throw new ForbiddenException(otherwise);
-    const employees = await this.usersService.findInOrganization(organization._id, [EMPLOYEE_ROLES[type]], {
+    const employees = await this.usersService.findInOrganization(organization._id, supervisorRoles(type), {
       includeInactive: false,
     });
     return employees.map((employee) => ({ _id: employee._id.toString(), name: employee.fullName }));
@@ -150,21 +169,30 @@ export class SupervisionService {
   /** 422 unless the fields fit the organization's type and everyone named is an active employee of it. */
   private async checkSupervisors(
     { _id, organizationType }: OrganizationDocument,
-    { instructorId, fleet }: Pick<UpdateDriverDto, 'instructorId'> & { fleet?: FleetDriverDto | null },
+    { instructorId, vehicleId, fleet }: DriverLinks,
   ) {
     if (instructorId && organizationType !== OrganizationTypes.DRIVING_SCHOOL) {
-      throw new UnprocessableEntityException('An instructor can only be set in a driving school');
+      throw invalid('org.drivers.errors.instructor', 'An instructor can only be set in a driving school');
     }
     if (fleet && organizationType !== OrganizationTypes.FLEET_COMPANY) {
-      throw new UnprocessableEntityException('Managers and qualifications can only be set in a fleet company');
+      throw invalid('org.drivers.errors.fleetOnly', 'Managers and qualifications can only be set in a fleet company');
+    }
+    if (vehicleId) {
+      const isFleet = organizationType === OrganizationTypes.FLEET_COMPANY;
+      if (!isFleet || !(await this.vehiclesService.exists(_id, vehicleId))) {
+        throw invalid('org.drivers.errors.vehicle', 'Choose one of your fleet’s vehicles');
+      }
     }
     const ids = instructorId ? [instructorId] : (fleet?.managerIds ?? []);
     if (!ids.length) return;
-    const employees = await this.usersService.findInOrganization(_id, [EMPLOYEE_ROLES[organizationType]], {
+    const employees = await this.usersService.findInOrganization(_id, supervisorRoles(organizationType), {
       includeInactive: false,
     });
     if (employees.filter((employee) => ids.includes(employee._id.toString())).length !== ids.length) {
-      throw new UnprocessableEntityException('Instructor or manager not found in this organization');
+      throw invalid(
+        instructorId ? 'org.drivers.errors.instructor' : 'org.drivers.errors.manager',
+        'Instructor or manager not found in this organization',
+      );
     }
   }
 
@@ -172,8 +200,12 @@ export class SupervisionService {
   private async applyDriverFields(
     organization: Types.ObjectId,
     driver: Types.ObjectId,
-    { instructorId, fleet }: Pick<UpdateDriverDto, 'instructorId'> & { fleet?: FleetDriverDto | null },
+    { instructorId, vehicleId, fleet }: DriverLinks,
   ) {
+    if (vehicleId !== undefined) {
+      const usualVehicle = vehicleId ? new Types.ObjectId(vehicleId) : null;
+      await this.usersService.updateDriver(driver.toString(), organization.toString(), { usualVehicle });
+    }
     if (instructorId) {
       await this.supervisionsRepository.replaceInstructor(organization, driver, new Types.ObjectId(instructorId));
     } else if (instructorId === null) {
@@ -201,9 +233,10 @@ export class SupervisionService {
     drivers: UserDocument[],
   ): Promise<RegisteredDriverDto[]> {
     const ids = drivers.map((driver) => driver._id);
-    const [supervisions, figures] = await Promise.all([
+    const [supervisions, figures, vehicles] = await Promise.all([
       this.supervisionsRepository.findForDrivers(_id, ids),
       this.tripsWebService.driverFigures(_id, ids),
+      this.vehiclesService.findLabels(drivers.flatMap((driver) => driver.usualVehicle ?? [])),
     ]);
     const isSchool = organizationType === OrganizationTypes.DRIVING_SCHOOL;
     return drivers.map((driver) => {
@@ -218,15 +251,24 @@ export class SupervisionService {
         email: driver.email,
         status: driver.status,
         instructor: isSchool ? (supervisors[0] ?? null) : null, // driving schools: exactly one, or none yet
-        vehicle: null,
+        vehicle: vehicles.find((vehicle) => vehicle._id === driver.usualVehicle?.toString()) ?? null,
         fleet: isSchool
           ? null
-          : { licenseExpiresOn: driver.licenseExpiresOn, hazmatQualified: driver.hazmatQualified, managers: supervisors },
+          : {
+              licenseExpiresOn: driver.licenseExpiresOn,
+              hazmatQualified: driver.hazmatQualified,
+              managers: supervisors,
+            },
         employeeAccount: false, // an account here is either an employee or a driver
         summary: { longTermScore, riskLevel, tripCount, lastTripAt },
         createdAt: (driver.get('createdAt') as Date).toISOString(),
       };
     });
+  }
+
+  @OnEvent(EMPLOYEE_REMOVED_EVENT, { suppressErrors: false })
+  async forgetSupervisor(supervisor: Types.ObjectId): Promise<void> {
+    await this.supervisionsRepository.removeSupervisor(supervisor);
   }
 
   /** Removes the driver's supervision in this organization; without a supervisor, removes all of them. */

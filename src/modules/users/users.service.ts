@@ -21,7 +21,7 @@ export class UsersService {
 
   //ToDo Pagination
   async findAllUsers(role?: UserRole): Promise<DataResponseDto<UserListItemDto[]>> {
-    const users = await this.usersRepository.findWithOrganization(role ? { role } : {});
+    const users = await this.usersRepository.findWithOrganization({ removedAt: null, ...(role && { role }) });
     return {
       message: 'Users retrieved successfully',
       data: users.map((user) => ({
@@ -132,17 +132,21 @@ export class UsersService {
     return this.usersRepository.find(
       {
         organization: organizationId,
+        removedAt: null,
         role: { $in: roles },
         ...(!includeInactive && { status: { $ne: UserStatus.INACTIVE } }),
       },
-      { fullName: 1, email: 1, status: 1, createdAt: 1, licenseExpiresOn: 1, hazmatQualified: 1 },
+      { fullName: 1, email: 1, status: 1, createdAt: 1, licenseExpiresOn: 1, hazmatQualified: 1, usualVehicle: 1 },
       { sort: { fullName: 1 } },
     );
   }
 
   /** Every driver account with this email, in any organization. Deactivated ones are left out. */
   findDriversByEmail(email: string) {
-    return this.usersRepository.find({ email, role: UserRole.DRIVER, status: { $ne: UserStatus.INACTIVE } }, { organization: 1 });
+    return this.usersRepository.find(
+      { email, role: UserRole.DRIVER, status: { $ne: UserStatus.INACTIVE } },
+      { organization: 1 },
+    );
   }
 
   /** An organization's drivers by name; with `driverIds`, only those. Inactive ones included. */
@@ -161,7 +165,7 @@ export class UsersService {
   /** An organization's employees with the fields the owner's staff page needs. Inactive ones included. */
   findEmployees(organizationId: Types.ObjectId, role: UserRole) {
     return this.usersRepository.find(
-      { organization: organizationId, role },
+      { organization: organizationId, role, removedAt: null },
       { fullName: 1, email: 1, role: 1, status: 1, permissions: 1, createdAt: 1 },
       { sort: { fullName: 1 } },
     );
@@ -170,6 +174,21 @@ export class UsersService {
   /** Replaces a user's stored permissions. They apply on the user's next request (the guard reloads the user). */
   setPermissions(id: Types.ObjectId, permissions: Permission[]) {
     return this.usersRepository.updateById(id.toString(), { $set: { permissions } });
+  }
+
+  /** The owner and the employees, with what decides their permissions. */
+  findStaff(organizationId: Types.ObjectId) {
+    const role = { $nin: [UserRole.DRIVER, UserRole.INDEPENDENT_DRIVER, UserRole.SUPER_ADMIN] };
+    return this.usersRepository.find(
+      { organization: organizationId, role, removedAt: null },
+      { fullName: 1, role: 1, permissions: 1, status: 1, organization: 1 },
+    );
+  }
+
+  /** Frees the email and hides the account from every list. */
+  markRemoved(id: Types.ObjectId) {
+    const email = `removed-${id.toString()}@removed.invalid`;
+    return this.usersRepository.updateById(id.toString(), { $set: { removedAt: new Date(), email } });
   }
 
   findByIds(ids: Types.ObjectId[]) {
@@ -194,7 +213,7 @@ export class UsersService {
   updateDriver(
     driverId: string,
     organizationId: string,
-    fields: { fullName?: string; licenseExpiresOn?: string | null; hazmatQualified?: boolean },
+    fields: Partial<Pick<User, 'fullName' | 'licenseExpiresOn' | 'hazmatQualified' | 'usualVehicle'>>,
   ) {
     return this.usersRepository.updateOne(
       { _id: driverId, organization: organizationId, role: UserRole.DRIVER },
@@ -254,10 +273,6 @@ export class UsersService {
   }
 
   findOne(id: string, organizationId: string, role: UserRole) {
-    return this.usersRepository.findOne({
-      _id: id,
-      organization: organizationId,
-      role,
-    });
+    return this.usersRepository.findOne({ _id: id, organization: organizationId, role, removedAt: null });
   }
 }

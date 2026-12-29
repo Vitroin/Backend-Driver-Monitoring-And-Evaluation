@@ -18,7 +18,7 @@ describe('requireOrganization', () => {
 
 describe('OrganizationsService.getById', () => {
   const repository = { findById: vi.fn() };
-  const service = new OrganizationsService(repository as never, {} as never, {} as never, {} as never, {} as never);
+  const service = new OrganizationsService(repository as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 
   it('returns the organization', async () => {
     const organization = { name: 'School' };
